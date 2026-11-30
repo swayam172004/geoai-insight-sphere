@@ -173,9 +173,7 @@ function PredictPage() {
               />
             </div>
 
-            <div className="space-y-4">
-  <div>
-    <h3 className="text-sm font-semibold">Top 3 Predictions</h3>
+            
     <p className="mt-1 text-xs text-muted-foreground">
       Highest model probability scores for this location
     </p>
@@ -290,6 +288,10 @@ function PredictPage() {
                   Class Probability Distribution
                 </div>
 
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold">Top 3 Predictions</h3>
+                
                 <div className="space-y-4">
                   {Object.entries(classification.probabilities)
                     .sort((a, b) => b[1] - a[1])
