@@ -73,6 +73,11 @@ function PredictPage() {
   setLongitude("");
   setClassification(null);
   };
+  const topPredictions = classification
+  ? Object.entries(classification.probabilities)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+  : [];
   const handleFile = useCallback((f: File) => {
     setFile(f);
     setResult(null);
@@ -168,6 +173,30 @@ function PredictPage() {
               />
             </div>
 
+            <div className="space-y-4">
+  <div>
+    <h3 className="text-sm font-semibold">Top 3 Predictions</h3>
+    <p className="mt-1 text-xs text-muted-foreground">
+      Highest model probability scores for this location
+    </p>
+  </div>
+
+  {topPredictions.map(([className, probability], index) => (
+    <div key={className} className="space-y-2">
+      <div className="flex items-center justify-between text-sm">
+        <span className="font-medium">
+          {index + 1}. {className}
+        </span>
+        <span className="font-semibold">
+          {(probability * 100).toFixed(2)}%
+        </span>
+      </div>
+
+      <Progress value={probability * 100} className="h-2" />
+    </div>
+      ))}
+        </div>
+             
             <div className="space-y-2">
               <label className="text-sm font-medium">Longitude</label>
               <input
