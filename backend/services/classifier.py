@@ -118,6 +118,65 @@ def predict_from_patch(patch: np.ndarray) -> dict:
     }
 
 
+def predict_batch_from_patches(patches: np.ndarray, batch_size: int = 32) -> list[dict]:
+    """Run the existing model on multiple patches using training normalisation."""
+    session, meta = _load()
+    patches = np.asarray(patches, dtype=np.float32)
+
+    bands = len(meta["bands"])
+    size = int(meta["patch_pixels"])
+    expected = (bands, size, size)
+
+    if patches.ndim != 4 or tuple(patches.shape[1:]) != expected:
+        raise ValueError(
+            f"Expected (N, {bands}, {size}, {size}); received {patches.shape}."
+        )
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1.")
+    if not np.isfinite(patches).all():
+        raise ValueError("Patches contain non-finite values.")
+    if len(patches) == 0:
+        return []
+
+    mean = np.asarray(meta["mean"], dtype=np.float32).reshape(1, bands, 1, 1)
+    std = np.asarray(meta["std"], dtype=np.float32).reshape(1, bands, 1, 1)
+    names = meta["classes"]
+    comp = meta["composite"]
+
+    model_info = {
+        "bands": meta["bands"],
+        "patch_pixels": size,
+        "composite": f"{comp['start']} to {comp['end']}",
+    }
+
+    results = []
+    input_name = session.get_inputs()[0].name
+
+    for start in range(0, len(patches), batch_size):
+        batch = patches[start:start + batch_size]
+        x = ((batch - mean) / std).astype(np.float32)
+
+        logits = session.run(None, {input_name: x})[0]
+        logits -= logits.max(axis=1, keepdims=True)
+        probs = np.exp(logits)
+        probs /= probs.sum(axis=1, keepdims=True)
+
+        for row in probs:
+            best = int(row.argmax())
+            results.append({
+                "class_id": best,
+                "class_name": names[best],
+                "confidence": round(float(row[best]), 4),
+                "probabilities": {
+                    name: round(float(prob), 4)
+                    for name, prob in zip(names, row)
+                },
+                "model_info": model_info,
+            })
+
+    return results
+
+
 @lru_cache(maxsize=256)
 def _classify_cached(lat: float, lon: float) -> dict:
     _, meta = _load()                      # raises ModelNotAvailable early (cheap)
