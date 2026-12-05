@@ -11,8 +11,13 @@ import { GlassCard } from "@/components/ui/glass-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { api, type AnalysisResult, type ClassificationResult } from "../lib/api";
-
+import {
+  api,
+  type AnalysisResult,
+  type ClassificationResult,
+  type StudyAreaGeometry,
+  type GeometryClassificationResult,
+} from "../lib/api";
 export const Route = createFileRoute("/map")({
   head: () => ({
     meta: [
@@ -69,6 +74,11 @@ function MapPage() {
   const [prediction, setPrediction] = useState<ClassificationResult | null>(null);
   const [predError, setPredError] = useState<string | null>(null);
   const [predicting, setPredicting] = useState(false);
+  const [selectedGeometry, setSelectedGeometry] =
+  useState<StudyAreaGeometry | null>(null);
+  const [geometryResult, setGeometryResult] =
+  useState<GeometryClassificationResult | null>(null);
+  const [geometryLoading, setGeometryLoading] = useState(false);
   const requestIdRef = useRef(0); // ignore answers to older clicks
   const [search, setSearch] = useState("");
   const [click, setClick] = useState<{ lat: number; lng: number } | null>(null);
@@ -194,27 +204,76 @@ function MapPage() {
         const poly = L.polygon(pts, { color: "#a78bfa", fillOpacity: 0.2 }).addTo(draw);
         (poly as unknown as { _geoaiTemp: boolean })._geoaiTemp = true;
       }
-    } else if (m === "rectangle") {
-      if (!rectStartRef.current) {
-        rectStartRef.current = latlng;
-      } else {
-        L.rectangle(L.latLngBounds(rectStartRef.current, latlng), { color: "#34d399", fillOpacity: 0.15 }).addTo(draw);
-        rectStartRef.current = null;
-        setMode("none");
+    const finishPolygon = () => {
+  const draw = drawLayerRef.current;
+  if (!draw) return;
+
+  if (polyPointsRef.current.length < 3) {
+    toast.error("A polygon needs at least 3 points.");
+    return;
+  }
+
+  let geometry: StudyAreaGeometry | null = null;
+
+  draw.eachLayer((layer) => {
+    const temporaryLayer = layer as unknown as { _geoaiTemp?: boolean };
+
+    if (temporaryLayer._geoaiTemp) {
+      const geo = layer.toGeoJSON().geometry;
+
+      if (geo?.type === "Polygon") {
+        geometry = geo as StudyAreaGeometry;
       }
+
+      temporaryLayer._geoaiTemp = false;
     }
+  });
+
+  polyPointsRef.current = [];
+  setMode("none");
+
+  if (geometry) {
+    setSelectedGeometry(geometry);
+    setGeometryResult(null);
+    toast.success("Polygon selected. Ready for analysis.");
+  }
+};
   }
 
   const finishPolygon = () => {
-    const draw = drawLayerRef.current;
-    if (!draw) return;
-    draw.eachLayer((layer) => {
-      const temporaryLayer = layer as unknown as { _geoaiTemp?: boolean };
-      if (temporaryLayer._geoaiTemp) temporaryLayer._geoaiTemp = false;
-    });
-    polyPointsRef.current = [];
-    setMode("none");
-  };
+  const draw = drawLayerRef.current;
+  if (!draw) return;
+
+  if (polyPointsRef.current.length < 3) {
+    toast.error("A polygon needs at least 3 points.");
+    return;
+  }
+
+  let geometry: StudyAreaGeometry | null = null;
+
+  draw.eachLayer((layer) => {
+    const temporaryLayer = layer as unknown as { _geoaiTemp?: boolean };
+
+    if (temporaryLayer._geoaiTemp) {
+      const geo = layer.toGeoJSON().geometry;
+
+      if (geo?.type === "Polygon") {
+        geometry = geo as StudyAreaGeometry;
+      }
+
+      temporaryLayer._geoaiTemp = false;
+    }
+  });
+
+  polyPointsRef.current = [];
+  setMode("none");
+
+  if (geometry) {
+    setSelectedGeometry(geometry);
+    setGeometryResult(null);
+    toast.success("Polygon selected. Ready for analysis.");
+  }
+};
 
   const clearAll = () => {
     drawLayerRef.current?.clearLayers();
