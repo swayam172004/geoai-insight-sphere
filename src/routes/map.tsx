@@ -23,13 +23,30 @@ export const Route = createFileRoute("/map")({
   component: MapPage,
 });
 
-type BaseKey = "dark" | "satellite" | "osm" | "terrain";
-const BASE_MAPS: Record<BaseKey, { name: string; url: string; attribution: string }> = {
-  dark: { name: "Dark", url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", attribution: "© OpenStreetMap © CARTO" },
-  satellite: { name: "Satellite", url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", attribution: "Tiles © Esri" },
-  osm: { name: "OpenStreetMap", url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap" },
-  terrain: { name: "Terrain", url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", attribution: "© OpenTopoMap" },
+
+type BaseKey = "satellite" | "osm" | "terrain";
+
+const BASE_MAPS: Record<
+  BaseKey,
+  { name: string; url: string; attribution: string }
+> = {
+  osm: {
+    name: "OpenStreetMap",
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenStreetMap contributors",
+  },
+  satellite: {
+    name: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles © Esri",
+  },
+  terrain: {
+    name: "Terrain",
+    url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+    attribution: "© OpenTopoMap",
+  },
 };
+
 
 type Mode = "none" | "marker" | "measure" | "polygon" | "rectangle";
 
