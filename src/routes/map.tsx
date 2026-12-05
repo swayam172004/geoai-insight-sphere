@@ -45,7 +45,7 @@ function MapPage() {
   const rectStartRef = useRef<LType.LatLng | null>(null);
   const modeRef = useRef<Mode>("none");
 
-  const [base, setBase] = useState<BaseKey>("dark");
+  const [base, setBase] = useState<BaseKey>("osm");
   const [mode, setMode] = useState<Mode>("none");
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -73,7 +73,7 @@ function MapPage() {
       LRef.current = L;
       const map = L.map(mapDiv.current, { zoomControl: true, preferCanvas: true }).setView([20, 0], 3);
       mapRef.current = map;
-      baseLayerRef.current = L.tileLayer(BASE_MAPS.dark.url, { attribution: BASE_MAPS.dark.attribution }).addTo(map);
+      baseLayerRef.current = L.tileLayer(BASE_MAPS.osm.url, { attribution: BASE_MAPS.osm.attribution,maxZoom:19 }).addTo(map);
       drawLayerRef.current = L.featureGroup().addTo(map);
       measureLayerRef.current = L.layerGroup().addTo(map);
       map.on("click", async (e: L.LeafletMouseEvent) => {
