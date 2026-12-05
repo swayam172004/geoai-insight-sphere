@@ -15,6 +15,7 @@ import { GlassCard } from "@/components/ui/glass-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Progress } from "@/components/ui/progress";
 import { api, type AreaClassificationResult } from "@/lib/api";
+import { AreaPredictionMap } from "@/components/area-prediction-map";
 
 export const Route = createFileRoute("/predict")({
   head: () => ({
@@ -258,7 +259,16 @@ function PredictPage() {
               CNN patch size: {result.patch_size_pixels} × {result.patch_size_pixels} pixels
             </div>
           </GlassCard>
-
+          <GlassCard className="space-y-4 p-6">
+            <div>
+              <h3 className="text-lg font-semibold">Geographic Land-Cover Map</h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Explore the CNN predictions at their geographic locations.
+              </p>
+            </div>
+          
+            <AreaPredictionMap result={result} />
+          </GlassCard>
           <GlassCard className="space-y-4 p-6">
             <h3 className="text-lg font-semibold">Patch-Level Predictions</h3>
             <p className="text-sm text-muted-foreground">
