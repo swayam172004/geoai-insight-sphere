@@ -53,7 +53,32 @@ export type AreaClassificationResult = {
     probabilities: Record<string, number>;
   }[];
 };
+export type StudyAreaGeometry = {
+  type: "Polygon";
+  coordinates: number[][][];
+};
 
+export type GeometryClassificationResult = {
+  success: boolean;
+  study_area_km2: number;
+  center: {
+    latitude: number;
+    longitude: number;
+  };
+  geometry: StudyAreaGeometry;
+  patch_size_pixels: number;
+  patch_count: number;
+  raster_dimensions: {
+    width: number;
+    height: number;
+  };
+  classes: string[];
+  model_info: {
+    bands: string[];
+    composite: string;
+  };
+  results: AreaClassificationResult["results"];
+};
 export type PredictionResult = {
   id: string;
   filename: string;
@@ -217,7 +242,14 @@ export const api = {
   }, { timeoutMs: 120_000, retries: 1 });
 },
  
-  
+  async classifyGeometry(
+  geometry: StudyAreaGeometry
+): Promise<GeometryClassificationResult> {
+  return request<GeometryClassificationResult>("/api/classify-geometry", {
+    method: "POST",
+    body: JSON.stringify({ geometry }),
+  }, { timeoutMs: 120_000, retries: 1 });
+},
   async analyze(
     latitude: number,
     longitude: number
