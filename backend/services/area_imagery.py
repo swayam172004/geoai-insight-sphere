@@ -1,253 +1,256 @@
 
-"""Retrieve Sentinel-2 rasters for user-selected study areas."""
-import io
-import logging
-import zipfile
-
-import ee
+"""Run the existing CNN over satellite study areas."""
 import numpy as np
-import requests
-from rasterio.io import MemoryFile
+from rasterio.features import geometry_mask
+from rasterio.transform import xy
+from rasterio.warp import transform, transform_geom
 
-from services.earth_engine import init_earth_engine
-
-logger = logging.getLogger("geoai")
-
-
-class AreaImageryError(RuntimeError):
-    """Raised when usable Sentinel-2 imagery cannot be retrieved."""
-
-
-def _download_raster(image, region, bands, name):
-    """Download an Earth Engine image and return its raster data."""
-    download_url = image.getDownloadURL({
-        "name": name,
-        "bands": bands,
-        "region": region,
-        "scale": 10,
-        "format": "GEO_TIFF",
-        "filePerBand": False,
-    })
-
-    response = requests.get(download_url, timeout=120)
-    response.raise_for_status()
-    content = response.content
-
-    if zipfile.is_zipfile(io.BytesIO(content)):
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            tif_files = [
-                item for item in archive.namelist()
-                if item.lower().endswith((".tif", ".tiff"))
-            ]
-            if not tif_files:
-                raise AreaImageryError(
-                    "Earth Engine returned a download without a GeoTIFF."
-                )
-            content = archive.read(tif_files[0])
-
-    with MemoryFile(content) as memory_file:
-        with memory_file.open() as dataset:
-            raster = dataset.read().astype(np.float32)
-
-            if raster.shape[0] != len(bands):
-                raise AreaImageryError(
-                    "Downloaded raster does not contain the expected bands."
-                )
-
-            if not np.isfinite(raster).all():
-                raise AreaImageryError(
-                    "Downloaded imagery contains invalid pixel values."
-                )
-
-            return {
-                "raster": raster,
-                "transform": dataset.transform,
-                "crs": str(dataset.crs),
-                "width": dataset.width,
-                "height": dataset.height,
-                "bands": bands,
-                "bounds": tuple(dataset.bounds),
-            }
+from services.area_imagery import (
+    fetch_area_raster,
+    fetch_geometry_raster,
+)
+from services.classifier import _load, predict_batch_from_patches
 
 
-def _sentinel_collection(region, meta):
-    """Build the model-compatible Sentinel-2 image composite."""
-    composite = meta["composite"]
-    bands = meta["bands"]
+MAX_PATCHES = 64
+BATCH_SIZE = 32
 
-    collection = (
-        ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
-        .filterBounds(region)
-        .filterDate(composite["start"], composite["end"])
-        .filter(
-            ee.Filter.lt(
-                "CLOUDY_PIXEL_PERCENTAGE",
-                composite["max_cloud_percent"],
-            )
-        )
-        .select(bands)
-    )
 
-    if collection.size().getInfo() == 0:
-        raise AreaImageryError(
-            "No suitable Sentinel-2 imagery was found for this area and date range."
+def _build_results(area, patches, positions, predictions):
+    """Convert model predictions into georeferenced patch results."""
+    results = []
+
+    for position, prediction in zip(positions, predictions):
+        grid_row, grid_col, row, col = position
+
+        x, y = xy(area["transform"], row, col, offset="center")
+        lon_values, lat_values = transform(
+            area["crs"],
+            "EPSG:4326",
+            [x],
+            [y],
         )
 
-    return collection.median().divide(10000)
+        results.append({
+            "grid_row": grid_row,
+            "grid_col": grid_col,
+            "latitude": lat_values[0],
+            "longitude": lon_values[0],
+            **prediction,
+        })
+
+    return results
 
 
-def fetch_area_raster(
+def classify_area(
     latitude: float,
     longitude: float,
     area_km: float,
-    meta: dict,
 ) -> dict:
-    """
-    Download model-compatible Sentinel-2 bands for a square study area.
+    """Retrieve imagery, extract model-sized patches, and classify them."""
+    _, meta = _load()
 
-    This existing function is retained for the AI Prediction workflow.
-    """
-    init_earth_engine()
+    area = fetch_area_raster(
+        latitude=latitude,
+        longitude=longitude,
+        area_km=area_km,
+        meta=meta,
+    )
 
-    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
-        raise ValueError("Invalid latitude or longitude.")
+    raster = area["raster"]
+    bands = len(meta["bands"])
+    patch_size = int(meta["patch_pixels"])
+    radius = patch_size // 2
 
-    if area_km not in (1, 2, 5):
-        raise ValueError("Study area must be 1, 2, or 5 km.")
+    if raster.shape[0] != bands:
+        raise ValueError("Satellite raster has an unexpected number of bands.")
 
-    half_lat = (area_km * 500) / 111320
-    cos_lat = max(abs(np.cos(np.radians(latitude))), 0.01)
-    half_lon = (area_km * 500) / (111320 * cos_lat)
+    height, width = raster.shape[1], raster.shape[2]
 
-    region = ee.Geometry.Rectangle([
-        longitude - half_lon,
-        latitude - half_lat,
-        longitude + half_lon,
-        latitude + half_lat,
-    ])
-
-    try:
-        image = _sentinel_collection(region, meta)
-        return _download_raster(
-            image,
-            region,
-            meta["bands"],
-            "geoai_study_area",
-        )
-    except (AreaImageryError, ValueError):
-        raise
-    except Exception as exc:
-        logger.exception("Sentinel-2 area retrieval failed")
-        raise AreaImageryError(
-            f"Could not retrieve satellite imagery: {exc}"
-        ) from exc
-
-
-def fetch_geometry_raster(geometry: dict, meta: dict) -> dict:
-    """
-    Retrieve Sentinel-2 imagery covering a GeoJSON Polygon.
-
-    The raster covers the polygon's bounding rectangle. The classifier
-    will use the original polygon geometry to exclude pixels outside
-    the user's selected boundary.
-    """
-    init_earth_engine()
-
-    if not isinstance(geometry, dict) or geometry.get("type") != "Polygon":
-        raise ValueError("The selected study area must be a GeoJSON Polygon.")
-
-    coordinates = geometry.get("coordinates")
-
-    if not isinstance(coordinates, list) or not coordinates:
-        raise ValueError("The polygon has no coordinates.")
-
-    all_points = []
-
-    for ring in coordinates:
-        if not isinstance(ring, list) or len(ring) < 4:
-            raise ValueError("Each polygon ring must contain at least four points.")
-
-        if ring[0] != ring[-1]:
-            raise ValueError("Polygon rings must be closed.")
-
-        for point in ring:
-            if (
-                not isinstance(point, (list, tuple))
-                or len(point) < 2
-            ):
-                raise ValueError("Invalid polygon coordinate.")
-
-            longitude, latitude = point[0], point[1]
-
-            if (
-                not isinstance(longitude, (int, float))
-                or not isinstance(latitude, (int, float))
-                or not np.isfinite(longitude)
-                or not np.isfinite(latitude)
-                or not -180 <= longitude <= 180
-                or not -90 <= latitude <= 90
-            ):
-                raise ValueError("Polygon contains an invalid coordinate.")
-
-            all_points.append((longitude, latitude))
-
-    longitudes = [point[0] for point in all_points]
-    latitudes = [point[1] for point in all_points]
-
-    min_lon, max_lon = min(longitudes), max(longitudes)
-    min_lat, max_lat = min(latitudes), max(latitudes)
-
-    if max_lon - min_lon > 180:
-        raise ValueError("Polygons crossing the international date line are not supported.")
-
-    if max_lon == min_lon or max_lat == min_lat:
-        raise ValueError("The selected polygon has no measurable area.")
-
-    try:
-        ee_geometry = ee.Geometry(geometry)
-
-        area_m2 = ee_geometry.area(maxError=1).getInfo()
-
-        if not area_m2 or area_m2 <= 0:
-            raise ValueError("The selected polygon has no measurable area.")
-
-        if area_m2 > 5_000_000:
-            raise ValueError(
-                "The selected area is larger than 5 km². "
-                "Please draw a smaller study area."
-            )
-
-        # Download the bounding rectangle; the classifier will mask
-        # all pixels outside the original polygon.
-        download_region = ee.Geometry.Rectangle([
-            min_lon,
-            min_lat,
-            max_lon,
-            max_lat,
-        ])
-
-        image = _sentinel_collection(ee_geometry, meta)
-
-        result = _download_raster(
-            image,
-            download_region,
-            meta["bands"],
-            "geoai_polygon_study_area",
+    if height < patch_size or width < patch_size:
+        raise ValueError(
+            "The downloaded image is too small for the AI model. "
+            "Try a larger study area."
         )
 
-        result["study_area_km2"] = area_m2 / 1_000_000
-        result["geometry"] = geometry
-        result["center"] = {
-            "latitude": (min_lat + max_lat) / 2,
-            "longitude": (min_lon + max_lon) / 2,
-        }
+    patches = []
+    positions = []
 
-        return result
+    for grid_row, row in enumerate(
+        range(radius, height - radius + 1, patch_size)
+    ):
+        for grid_col, col in enumerate(
+            range(radius, width - radius + 1, patch_size)
+        ):
+            patch = raster[
+                :,
+                row - radius:row + radius + 1,
+                col - radius:col + radius + 1,
+            ]
 
-    except (AreaImageryError, ValueError):
-        raise
-    except Exception as exc:
-        logger.exception("Sentinel-2 polygon imagery retrieval failed")
-        raise AreaImageryError(
-            f"Could not retrieve satellite imagery for the selected polygon: {exc}"
-        ) from exc
+            if patch.shape != (bands, patch_size, patch_size):
+                continue
+
+            if not np.isfinite(patch).all():
+                continue
+
+            patches.append(patch)
+            positions.append((grid_row, grid_col, row, col))
+
+    if not patches:
+        raise ValueError("No valid satellite patches could be extracted.")
+
+    if len(patches) > MAX_PATCHES:
+        raise ValueError(
+            "This study area produces too many AI patches. "
+            "Please select a smaller area."
+        )
+
+    predictions = predict_batch_from_patches(
+        np.stack(patches),
+        batch_size=BATCH_SIZE,
+    )
+
+    results = _build_results(area, patches, positions, predictions)
+
+    return {
+        "success": True,
+        "study_area_km": area_km,
+        "center": {
+            "latitude": latitude,
+            "longitude": longitude,
+        },
+        "patch_size_pixels": patch_size,
+        "patch_count": len(results),
+        "raster_dimensions": {
+            "width": width,
+            "height": height,
+        },
+        "classes": meta["classes"],
+        "model_info": {
+            "bands": meta["bands"],
+            "composite": (
+                f'{meta["composite"]["start"]} to '
+                f'{meta["composite"]["end"]}'
+            ),
+        },
+        "results": results,
+    }
+
+
+def classify_geometry(geometry: dict) -> dict:
+    """
+    Classify only complete model patches inside a selected GeoJSON Polygon.
+    """
+    _, meta = _load()
+
+    area = fetch_geometry_raster(
+        geometry=geometry,
+        meta=meta,
+    )
+
+    raster = area["raster"]
+    bands = len(meta["bands"])
+    patch_size = int(meta["patch_pixels"])
+    radius = patch_size // 2
+
+    if raster.shape[0] != bands:
+        raise ValueError("Satellite raster has an unexpected number of bands.")
+
+    height, width = raster.shape[1], raster.shape[2]
+
+    if height < patch_size or width < patch_size:
+        raise ValueError(
+            "The selected polygon is too small for the AI model. "
+            "Draw a larger study area."
+        )
+
+    # Convert the user's GeoJSON boundary into the raster's coordinate system.
+    polygon_in_raster_crs = transform_geom(
+        "EPSG:4326",
+        area["crs"],
+        geometry,
+    )
+
+    # True means the pixel centre is inside the selected polygon.
+    inside_mask = geometry_mask(
+        [polygon_in_raster_crs],
+        out_shape=(height, width),
+        transform=area["transform"],
+        invert=True,
+        all_touched=False,
+    )
+
+    patches = []
+    positions = []
+
+    for grid_row, row in enumerate(
+        range(radius, height - radius + 1, patch_size)
+    ):
+        for grid_col, col in enumerate(
+            range(radius, width - radius + 1, patch_size)
+        ):
+            row_start = row - radius
+            row_end = row + radius + 1
+            col_start = col - radius
+            col_end = col + radius + 1
+
+            patch = raster[:, row_start:row_end, col_start:col_end]
+            patch_mask = inside_mask[
+                row_start:row_end,
+                col_start:col_end,
+            ]
+
+            if patch.shape != (bands, patch_size, patch_size):
+                continue
+
+            # Exclude patches that cross or extend beyond the polygon.
+            if not patch_mask.all():
+                continue
+
+            if not np.isfinite(patch).all():
+                continue
+
+            patches.append(patch)
+            positions.append((grid_row, grid_col, row, col))
+
+    if not patches:
+        raise ValueError(
+            "No complete AI patches fit inside this polygon. "
+            "Please draw a larger area or adjust its boundary."
+        )
+
+    if len(patches) > MAX_PATCHES:
+        raise ValueError(
+            "This polygon produces too many AI patches. "
+            "Please select an area of 5 km² or less."
+        )
+
+    predictions = predict_batch_from_patches(
+        np.stack(patches),
+        batch_size=BATCH_SIZE,
+    )
+
+    results = _build_results(area, patches, positions, predictions)
+
+    return {
+        "success": True,
+        "study_area_km2": area["study_area_km2"],
+        "center": area["center"],
+        "geometry": geometry,
+        "patch_size_pixels": patch_size,
+        "patch_count": len(results),
+        "raster_dimensions": {
+            "width": width,
+            "height": height,
+        },
+        "classes": meta["classes"],
+        "model_info": {
+            "bands": meta["bands"],
+            "composite": (
+                f'{meta["composite"]["start"]} to '
+                f'{meta["composite"]["end"]}'
+            ),
+        },
+        "results": results,
+    }
