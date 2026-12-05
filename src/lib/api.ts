@@ -24,6 +24,36 @@ export type ClassificationResult = {
   model_info: { bands: string[]; patch_pixels: number; composite: string };
 };
 
+export type AreaClassificationResult = {
+  success: boolean;
+  study_area_km: number;
+  center: {
+    latitude: number;
+    longitude: number;
+  };
+  patch_size_pixels: number;
+  patch_count: number;
+  raster_dimensions: {
+    width: number;
+    height: number;
+  };
+  classes: string[];
+  model_info: {
+    bands: string[];
+    composite: string;
+  };
+  results: {
+    grid_row: number;
+    grid_col: number;
+    latitude: number;
+    longitude: number;
+    class_id: number;
+    class_name: string;
+    confidence: number;
+    probabilities: Record<string, number>;
+  }[];
+};
+
 export type PredictionResult = {
   id: string;
   filename: string;
@@ -172,7 +202,22 @@ export const api = {
       body: JSON.stringify({ latitude, longitude }),
     });
   },
-
+  async classifyArea(
+  latitude: number,
+  longitude: number,
+  area_km: 1 | 2 | 5
+      ): Promise<AreaClassificationResult> {
+  return request<AreaClassificationResult>("/api/classify-area", {
+    method: "POST",
+    body: JSON.stringify({
+      latitude,
+      longitude,
+      area_km,
+    }),
+  }, { timeoutMs: 120_000, retries: 1 });
+},
+ 
+  
   async analyze(
     latitude: number,
     longitude: number
