@@ -8,3 +8,4 @@ onnxruntime>=1.17
 rasterio
 shapely
 requests>=2.31.0
+pymongo[srv]>=4.10.0
