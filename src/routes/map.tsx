@@ -54,6 +54,27 @@ type EarthLayerKey =
   | "sentinel"
   | "elevation"
   | "slope";
+
+type OverlayKey = "rivers" | "roads" | "spots" | "cities" | "admin";
+type PointOverlayKey = "spots" | "cities";
+
+const OVERLAY_TILE_CONFIG: Partial<
+  Record<OverlayKey, { url: string; attribution: string }>
+> = {
+  roads: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
+  },
+  rivers: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Reference_Overlay/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
+  },
+  admin: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
+  },
+};
+
 const BASE_MAPS: Record<
   BaseKey,
   { name: string; url: string; attribution: string }
@@ -81,6 +102,12 @@ function MapPage() {
   const mapRef = useRef<LType.Map | null>(null);
   const baseLayerRef = useRef<LType.TileLayer | null>(null);
   const earthLayerRef = useRef<LType.TileLayer | null>(null);
+  const overlayTileLayersRef = useRef<
+    Partial<Record<OverlayKey, LType.TileLayer>>
+  >({});
+  const overlayPointLayersRef = useRef<
+    Partial<Record<PointOverlayKey, LType.LayerGroup>>
+  >({});
   const drawLayerRef = useRef<LType.FeatureGroup | null>(null);
   const measureLayerRef = useRef<LType.LayerGroup | null>(null);
 
@@ -117,10 +144,10 @@ function MapPage() {
     lng: number;
   } | null>(null);
 
-  const [overlays] = useState({
+  const [overlays, setOverlays] = useState<Record<OverlayKey, boolean>>({
     roads: false,
     rivers: false,
-    forest: false,
+    spots: false,
     cities: false,
     admin: false,
   });
@@ -302,6 +329,160 @@ useEffect(() => {
     cancelled = true;
   };
   }, [activeEarthLayer]);
+  // Toggle geographic reference overlays on the Interactive Map.
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = LRef.current;
+
+    if (!map || !L) return;
+
+    let cancelled = false;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // Raster overlays: global roads, waterways/reference features, and boundaries.
+    (["roads", "rivers", "admin"] as const).forEach((key) => {
+      const existing = overlayTileLayersRef.current[key];
+      const config = OVERLAY_TILE_CONFIG[key];
+
+      if (overlays[key] && !existing && config) {
+        overlayTileLayersRef.current[key] = L.tileLayer(config.url, {
+          attribution: config.attribution,
+          opacity: 0.9,
+          maxZoom: 19,
+          zIndex: 410,
+        }).addTo(map);
+      } else if (!overlays[key] && existing) {
+        map.removeLayer(existing);
+        delete overlayTileLayersRef.current[key];
+      }
+    });
+
+    // Point overlays use OpenStreetMap data for the visible map area.
+    const loadPointOverlay = async (key: PointOverlayKey) => {
+      const oldLayer = overlayPointLayersRef.current[key];
+      if (oldLayer) {
+        map.removeLayer(oldLayer);
+        delete overlayPointLayersRef.current[key];
+      }
+
+      if (!overlays[key] || cancelled) return;
+
+      const minimumZoom = key === "spots" ? 13 : 6;
+      if (map.getZoom() < minimumZoom) return;
+
+      const bounds = map.getBounds();
+      const south = bounds.getSouth().toFixed(5);
+      const west = bounds.getWest().toFixed(5);
+      const north = bounds.getNorth().toFixed(5);
+      const east = bounds.getEast().toFixed(5);
+      const bbox = `${south},${west},${north},${east}`;
+
+      const selector =
+        key === "spots"
+          ? `node["amenity"](${bbox});node["tourism"](${bbox});node["historic"](${bbox});node["leisure"](${bbox});node["shop"](${bbox});`
+          : `node["place"~"city|town|village|hamlet"](${bbox});`;
+
+      const query = `[out:json][timeout:25];(${selector});out body 300;`;
+
+      try {
+        const response = await fetch("https://overpass-api.de/api/interpreter", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ data: query }),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Map data service returned ${response.status}`);
+        }
+
+        const payload = (await response.json()) as {
+          elements?: Array<{
+            type: string;
+            lat?: number;
+            lon?: number;
+            tags?: Record<string, string>;
+          }>;
+        };
+
+        if (cancelled || !overlays[key]) return;
+
+        const layer = L.layerGroup();
+        (payload.elements ?? []).forEach((element) => {
+          if (
+            element.type !== "node" ||
+            typeof element.lat !== "number" ||
+            typeof element.lon !== "number"
+          ) {
+            return;
+          }
+
+          const tags = element.tags ?? {};
+          const label =
+            tags.name ??
+            tags.amenity ??
+            tags.tourism ??
+            tags.historic ??
+            tags.place ??
+            tags.shop ??
+            (key === "spots" ? "Point of interest" : "Settlement");
+
+          const marker = L.circleMarker([element.lat, element.lon], {
+            radius: key === "cities" ? 5 : 4,
+            color: key === "cities" ? "#f59e0b" : "#38bdf8",
+            weight: 1.5,
+            fillColor: key === "cities" ? "#f59e0b" : "#38bdf8",
+            fillOpacity: 0.85,
+          });
+
+          marker.bindTooltip(label, {\n            direction: "top",\n            opacity: 0.9,\n            permanent: key === "cities",\n          });
+          marker.addTo(layer);
+        });
+
+        if (!cancelled) {
+          layer.addTo(map);
+          overlayPointLayersRef.current[key] = layer;
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error(`Unable to load ${key} overlay`, error);
+          toast.error(`${key === "spots" ? "Spots" : "Cities"} overlay unavailable`, {
+            description: "The OpenStreetMap data service could not be reached. Try again shortly.",
+          });
+        }
+      }
+    };
+
+    const refreshPointOverlays = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void loadPointOverlay("spots");
+        void loadPointOverlay("cities");
+      }, 450);
+    };
+
+    void loadPointOverlay("spots");
+    void loadPointOverlay("cities");
+    map.on("moveend", refreshPointOverlays);
+
+    return () => {
+      cancelled = true;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      map.off("moveend", refreshPointOverlays);
+
+      (["roads", "rivers", "admin"] as const).forEach((key) => {
+        const layer = overlayTileLayersRef.current[key];
+        if (layer) map.removeLayer(layer);
+        delete overlayTileLayersRef.current[key];
+      });
+
+      (["spots", "cities"] as const).forEach((key) => {
+        const layer = overlayPointLayersRef.current[key];
+        if (layer) map.removeLayer(layer);
+        delete overlayPointLayersRef.current[key];
+      });
+    };
+  }, [overlays]);
+
   // Handle drawing tools.
   function handleMapClick(latlng: LType.LatLng) {
     const draw = drawLayerRef.current;
@@ -1088,30 +1269,47 @@ useEffect(() => {
             <div className="mb-3 flex items-center justify-between text-sm font-semibold">
               Overlay Layers
               <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                Coming soon
+                {Object.values(overlays).filter(Boolean).length} active
               </span>
             </div>
 
             <div className="space-y-3">
-              {(Object.keys(overlays) as (keyof typeof overlays)[]).map(
-                (key) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between text-sm"
-                  >
-                    <span className="capitalize">{key}</span>
-                    <Switch
-                      checked={overlays[key]}
-                      disabled
-                      aria-label={`${key} overlay`}
-                    />
-                  </div>
-                )
-              )}
+              {(
+                [
+                  ["rivers", "Rivers & waterways"],
+                  ["roads", "Roads & transport"],
+                  ["spots", "Points of interest"],
+                  ["cities", "Cities & settlements"],
+                  ["admin", "Administrative boundaries"],
+                ] as [OverlayKey, string][]
+              ).map(([key, label]) => (
+                <div
+                  key={key}
+                  className="flex items-center justify-between text-sm"
+                >
+                  <span>{label}</span>
+                  <Switch
+                    checked={overlays[key]}
+                    onCheckedChange={(checked) =>
+                      setOverlays((current) => ({
+                        ...current,
+                        [key]: checked,
+                      }))
+                    }
+                    aria-label={`${label} overlay`}
+                  />
+                </div>
+              ))}
             </div>
+
+            <p className="mt-3 text-xs text-muted-foreground">
+              Roads, waterways and boundaries use global Esri reference tiles.
+              Cities and points of interest load from OpenStreetMap around the
+              visible map area. Zoom in to see detailed places.
+            </p>
           </GlassCard>
 
-          {/* Earth observation layers */}
+                    {/* Earth observation layers */}
           <GlassCard>
             <div className="mb-3 flex items-center justify-between text-sm font-semibold">
               <div className="flex items-center gap-2">
