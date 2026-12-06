@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager
 
 import ee
 
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, Query
+from pydantic import BaseModel, Field
 from config import CORS_ORIGINS, GEE_PROJECT_ID
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,14 +24,29 @@ from routers import (
     area_analysis,
     map_layers,
 )
+
 from services.earth_engine import init_earth_engine, get_status
-from services.mongodb import test_mongodb_connection
+
+from services.mongodb import (
+    test_mongodb_connection,
+    save_analysis,
+    get_recent_analyses,
+)
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
+
 logger = logging.getLogger("geoai")
+
+
+# MongoDB test document model
+class TestAnalysis(BaseModel):
+    analysis_type: str = Field(default="test", max_length=50)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    status: str = Field(default="completed", max_length=50)
 
 
 @asynccontextmanager
@@ -39,6 +55,7 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(init_earth_engine)
     except Exception as e:
         logger.error(f"Earth Engine not ready at startup: {e}")
+
     yield
 
 
@@ -49,6 +66,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
@@ -56,6 +74,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 # Existing API routers
 app.include_router(landcover.router, prefix="/api")
@@ -82,25 +101,30 @@ def root():
 def health():
     """Existing Earth Engine health check."""
     ee_status = get_status()
+
     return {
         "status": "ok" if ee_status["initialized"] else "degraded",
         "earth_engine": ee_status
     }
 
 
+# MongoDB connection test
 @app.get("/api/database/test")
 def test_database():
     """Test the MongoDB Atlas connection."""
     try:
         test_mongodb_connection()
+
         return {
             "success": True,
             "database": "connected",
             "database_name": "geoai",
             "collection": "analysis_records"
         }
+
     except Exception:
         logger.exception("MongoDB connection test failed")
+
         raise HTTPException(
             status_code=503,
             detail={
@@ -111,9 +135,67 @@ def test_database():
         )
 
 
+# Insert a test analysis record
+@app.post("/api/database/test-insert")
+def test_database_insert(data: TestAnalysis):
+    """Insert a test analysis document into MongoDB."""
+    try:
+        record_id = save_analysis(data.model_dump())
+
+        return {
+            "success": True,
+            "message": "Test analysis saved successfully",
+            "record_id": record_id
+        }
+
+    except Exception:
+        logger.exception("MongoDB test insertion failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "success": False,
+                "message": "Could not save test analysis to MongoDB."
+            }
+        )
+
+
+# Retrieve recent analysis records
+@app.get("/api/database/test-read")
+def test_database_read(
+    limit: int = Query(default=10, ge=1, le=50)
+):
+    """Retrieve recent analysis documents from MongoDB."""
+    try:
+        records = get_recent_analyses(limit)
+
+        return {
+            "success": True,
+            "count": len(records),
+            "records": records
+        }
+
+    except Exception:
+        logger.exception("MongoDB test retrieval failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "success": False,
+                "message": "Could not retrieve analysis records from MongoDB."
+            }
+        )
+
+
 @app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    logger.warning(f"Validation failure at {request.url.path}: {exc}")
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError
+):
+    logger.warning(
+        f"Validation failure at {request.url.path}: {exc}"
+    )
+
     return JSONResponse(
         status_code=422,
         content={
@@ -125,11 +207,15 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 
 @app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
+async def global_exception_handler(
+    request: Request,
+    exc: Exception
+):
     logger.error(
         f"Global unhandled error at {request.url.path}: {exc}",
         exc_info=True
     )
+
     return JSONResponse(
         status_code=500,
         content={
@@ -156,6 +242,7 @@ def test_earth_engine():
 
     except Exception as e:
         logger.exception("Earth Engine test failed")
+
         raise HTTPException(
             status_code=503,
             detail={
