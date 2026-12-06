@@ -1,3 +1,4 @@
+
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -7,26 +8,33 @@ import ee
 from fastapi import FastAPI, Request, HTTPException
 from config import CORS_ORIGINS, GEE_PROJECT_ID
 
-from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 
-from config import CORS_ORIGINS
-from routers import landcover, vegetation, terrain, weather, analysis, classify, land_surface, area_analysis, map_layers
+from routers import (
+    landcover,
+    vegetation,
+    terrain,
+    weather,
+    analysis,
+    classify,
+    land_surface,
+    area_analysis,
+    map_layers,
+)
 from services.earth_engine import init_earth_engine, get_status
+from services.mongodb import test_mongodb_connection
 
-# Configure Logging
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
 logger = logging.getLogger("geoai")
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialise Earth Engine at startup so credential problems show up in the logs
-    # immediately. The API still starts if it fails; /health reports the reason.
     try:
         await asyncio.to_thread(init_earth_engine)
     except Exception as e:
@@ -41,7 +49,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS Setup
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
@@ -50,7 +57,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include All Routers
+# Existing API routers
 app.include_router(landcover.router, prefix="/api")
 app.include_router(vegetation.router, prefix="/api")
 app.include_router(terrain.router, prefix="/api")
@@ -58,8 +65,10 @@ app.include_router(weather.router, prefix="/api")
 app.include_router(analysis.router, prefix="/api")
 app.include_router(classify.router, prefix="/api")
 app.include_router(area_analysis.router, prefix="/api")
-app.include_router(land_surface.router,prefix='/api')
+app.include_router(land_surface.router, prefix="/api")
 app.include_router(map_layers.router, prefix="/api")
+
+
 @app.get("/")
 def root():
     return {
@@ -68,14 +77,40 @@ def root():
         "documentation": "/docs"
     }
 
+
 @app.get("/health")
 def health():
-    """Cheap wake-up/health endpoint. Always 200; 'degraded' means Earth Engine is not ready."""
+    """Existing Earth Engine health check."""
     ee_status = get_status()
-    return {"status": "ok" if ee_status["initialized"] else "degraded", "earth_engine": ee_status}
+    return {
+        "status": "ok" if ee_status["initialized"] else "degraded",
+        "earth_engine": ee_status
+    }
 
 
-# Graceful Exception Handlers (Never crash or expose tracebacks)
+@app.get("/api/database/test")
+def test_database():
+    """Test the MongoDB Atlas connection."""
+    try:
+        test_mongodb_connection()
+        return {
+            "success": True,
+            "database": "connected",
+            "database_name": "geoai",
+            "collection": "analysis_records"
+        }
+    except Exception:
+        logger.exception("MongoDB connection test failed")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "success": False,
+                "database": "unavailable",
+                "message": "MongoDB connection failed. Check environment variables and Atlas network access."
+            }
+        )
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     logger.warning(f"Validation failure at {request.url.path}: {exc}")
@@ -88,9 +123,13 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         }
     )
 
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Global unhandled error at {request.url.path}: {exc}", exc_info=True)
+    logger.error(
+        f"Global unhandled error at {request.url.path}: {exc}",
+        exc_info=True
+    )
     return JSONResponse(
         status_code=500,
         content={
@@ -99,12 +138,12 @@ async def global_exception_handler(request: Request, exc: Exception):
         }
     )
 
+
 @app.get("/api/earth-engine/test")
 def test_earth_engine():
     try:
         init_earth_engine()
 
-        # Execute a real Earth Engine computation
         result = ee.Number(1).add(1).getInfo()
 
         return {
