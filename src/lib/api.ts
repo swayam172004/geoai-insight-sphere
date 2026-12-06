@@ -283,19 +283,29 @@ export const api = {
   },
 
   // Map layers are frontend-side placeholders (no /api/map/... backend routes).
-  async mapLayer(
-    kind:
-      | "ndvi"
-      | "landcover"
-      | "sentinel"
-      | "landsat"
-      | "prediction"
-  ) {
-    return {
-      kind,
-      url: "",
-    };
-  },
+  
+// Fetch real Earth Engine map tiles for the Interactive Map.
+async mapLayer(
+  kind:
+    | "ndvi"
+    | "ndwi"
+    | "ndbi"
+    | "landcover"
+    | "sentinel"
+    | "elevation"
+    | "slope"
+): Promise<{
+  success: boolean;
+  layer: string;
+  tile_url: string;
+  attribution: string;
+}> {
+  return request(`/api/map-layers/${kind}`, undefined, {
+    timeoutMs: 120_000,
+    retries: 1,
+  });
+},
+
     async landSurface(
     latitude: number,
     longitude: number,
