@@ -46,7 +46,14 @@ export const Route = createFileRoute("/map")({
 
 type BaseKey = "satellite" | "osm" | "terrain";
 type Mode = "none" | "marker" | "measure" | "polygon" | "rectangle";
-
+type EarthLayerKey =
+  | "ndvi"
+  | "ndwi"
+  | "ndbi"
+  | "landcover"
+  | "sentinel"
+  | "elevation"
+  | "slope";
 const BASE_MAPS: Record<
   BaseKey,
   { name: string; url: string; attribution: string }
@@ -73,6 +80,7 @@ function MapPage() {
   const LRef = useRef<typeof LType | null>(null);
   const mapRef = useRef<LType.Map | null>(null);
   const baseLayerRef = useRef<LType.TileLayer | null>(null);
+  const earthLayerRef = useRef<LType.TileLayer | null>(null);
   const drawLayerRef = useRef<LType.FeatureGroup | null>(null);
   const measureLayerRef = useRef<LType.LayerGroup | null>(null);
 
@@ -84,6 +92,9 @@ function MapPage() {
   const geometryRequestIdRef = useRef(0);
 
   const [base, setBase] = useState<BaseKey>("osm");
+  const [activeEarthLayer, setActiveEarthLayer] =
+    useState<EarthLayerKey | null>(null);
+  const [earthLayerLoading, setEarthLayerLoading] = useState(false);
   const [mode, setMode] = useState<Mode>("none");
 
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
@@ -243,6 +254,54 @@ function MapPage() {
     }).addTo(map);
   }, [base]);
 
+  // Load real Earth Engine observation layers.
+useEffect(() => {
+  const map = mapRef.current;
+  const L = LRef.current;
+
+  if (!map || !L) return;
+
+  let cancelled = false;
+
+  earthLayerRef.current?.remove();
+  earthLayerRef.current = null;
+
+  if (!activeEarthLayer) {
+    setEarthLayerLoading(false);
+    return;
+  }
+
+  setEarthLayerLoading(true);
+
+  api.mapLayer(activeEarthLayer)
+    .then((result) => {
+      if (cancelled) return;
+
+      earthLayerRef.current = L.tileLayer(result.tile_url, {
+        attribution: result.attribution,
+        opacity: 0.75,
+        maxZoom: 19,
+      }).addTo(map);
+
+      toast.success(`${activeEarthLayer.toUpperCase()} layer loaded`);
+    })
+    .catch((error) => {
+      if (cancelled) return;
+
+      setActiveEarthLayer(null);
+      toast.error("Earth observation layer failed", {
+        description:
+          error instanceof Error ? error.message : "Unable to load layer.",
+      });
+    })
+    .finally(() => {
+      if (!cancelled) setEarthLayerLoading(false);
+    });
+
+  return () => {
+    cancelled = true;
+  };
+  }, [activeEarthLayer]);
   // Handle drawing tools.
   function handleMapClick(latlng: LType.LatLng) {
     const draw = drawLayerRef.current;
