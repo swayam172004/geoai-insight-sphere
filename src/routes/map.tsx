@@ -434,7 +434,11 @@ useEffect(() => {
             fillOpacity: 0.85,
           });
 
-          marker.bindTooltip(label, {\n            direction: "top",\n            opacity: 0.9,\n            permanent: key === "cities",\n          });
+          marker.bindTooltip(label, {
+            direction: "top",
+            opacity: 0.9,
+            permanent: key === "cities",
+          });
           marker.addTo(layer);
         });
 
