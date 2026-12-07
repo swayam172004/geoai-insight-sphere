@@ -1,17 +1,21 @@
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from models.request_models import CoordinateRequest
 from models.response_models import NDVIResponse, NDWIResponse, NDBIResponse
 from services.vegetation import fetch_ndvi, fetch_ndwi, fetch_ndbi
 from services.analysis_history import record_analysis
+from services.auth import get_optional_current_user
 
 
 router = APIRouter(tags=["Vegetation & Indices"])
 
 
 @router.post("/ndvi", response_model=NDVIResponse)
-def get_ndvi(request: CoordinateRequest):
+def get_ndvi(
+    request: CoordinateRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         res = fetch_ndvi(request.latitude, request.longitude)
         response = NDVIResponse(**res)
@@ -25,6 +29,7 @@ def get_ndvi(request: CoordinateRequest):
                     "longitude": request.longitude,
                 },
                 result_data=response,
+                user_id=current_user["id"] if current_user else None,
             )
 
         return response
@@ -40,7 +45,10 @@ def get_ndvi(request: CoordinateRequest):
 
 
 @router.post("/ndwi", response_model=NDWIResponse)
-def get_ndwi(request: CoordinateRequest):
+def get_ndwi(
+    request: CoordinateRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         res = fetch_ndwi(request.latitude, request.longitude)
         response = NDWIResponse(**res)
@@ -54,6 +62,7 @@ def get_ndwi(request: CoordinateRequest):
                     "longitude": request.longitude,
                 },
                 result_data=response,
+                user_id=current_user["id"] if current_user else None,
             )
 
         return response
@@ -69,7 +78,10 @@ def get_ndwi(request: CoordinateRequest):
 
 
 @router.post("/ndbi", response_model=NDBIResponse)
-def get_ndbi(request: CoordinateRequest):
+def get_ndbi(
+    request: CoordinateRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         res = fetch_ndbi(request.latitude, request.longitude)
         response = NDBIResponse(**res)
@@ -83,6 +95,7 @@ def get_ndbi(request: CoordinateRequest):
                     "longitude": request.longitude,
                 },
                 result_data=response,
+                user_id=current_user["id"] if current_user else None,
             )
 
         return response
