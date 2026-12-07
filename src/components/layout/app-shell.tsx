@@ -9,6 +9,7 @@ import {
   Info,
   Menu,
   Globe2,
+  UserRound,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,7 @@ const nav = [
   { to: "/statistics", label: "Statistics", icon: BarChart3 },
   { to: "/history", label: "History", icon: History },
   { to: "/about", label: "About", icon: Info },
+  { to: "/auth", label: "Account", icon: UserRound },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
