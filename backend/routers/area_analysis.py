@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from services.area_classifier import classify_area, classify_geometry
 from services.area_imagery import AreaImageryError
 from services.classifier import ModelNotAvailable
+from services.analysis_history import record_analysis
 
 
 router = APIRouter(tags=["Study Area AI Analysis"])
@@ -24,13 +25,26 @@ class GeometryAnalysisRequest(BaseModel):
 
 @router.post("/classify-area")
 def analyze_study_area(request: AreaAnalysisRequest):
-    """Existing square-area analysis endpoint."""
+    """Analyze a square study area and save successful results."""
     try:
-        return classify_area(
+        result = classify_area(
             latitude=request.latitude,
             longitude=request.longitude,
             area_km=request.area_km,
         )
+
+        record_analysis(
+            analysis_type="study_area_classification",
+            source_endpoint="/api/classify-area",
+            input_data={
+                "latitude": request.latitude,
+                "longitude": request.longitude,
+                "area_km": request.area_km,
+            },
+            result_data=result,
+        )
+
+        return result
 
     except ModelNotAvailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
