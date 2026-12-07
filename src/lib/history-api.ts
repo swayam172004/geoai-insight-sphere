@@ -42,7 +42,6 @@ export type AnalysisStatisticsResponse = {
   statistics: AnalysisStatistics;
 };
 
-
 async function authorizedGet<T>(
   path: string,
   adminKey: string,
@@ -71,6 +70,33 @@ async function authorizedGet<T>(
   return payload as T;
 }
 
+async function authenticatedGet<T>(
+  path: string,
+  accessToken: string,
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  const payload = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const detail =
+      typeof payload?.detail === "string"
+        ? payload.detail
+        : payload?.detail?.message ||
+          payload?.detail?.error ||
+          "Unable to retrieve your data.";
+
+    throw new Error(detail);
+  }
+
+  return payload as T;
+}
 
 export async function fetchAnalysisHistory(
   adminKey: string,
@@ -88,6 +114,21 @@ export async function fetchAnalysisHistory(
   );
 }
 
+export async function fetchMyAnalysisHistory(
+  accessToken: string,
+  limit = 20,
+  skip = 0,
+): Promise<AnalysisHistoryResponse> {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    skip: String(skip),
+  });
+
+  return authenticatedGet<AnalysisHistoryResponse>(
+    `/api/my/history?${params.toString()}`,
+    accessToken,
+  );
+}
 
 export async function fetchAnalysisStatistics(
   adminKey: string,
