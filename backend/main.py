@@ -31,7 +31,8 @@ from routers import (
     classify,
     land_surface,
     area_analysis,
-    map_layers,
+    map_layers,auth,
+    public_statistics,
 )
 
 from services.earth_engine import init_earth_engine, get_status
@@ -121,7 +122,8 @@ app.include_router(classify.router, prefix="/api")
 app.include_router(area_analysis.router, prefix="/api")
 app.include_router(land_surface.router, prefix="/api")
 app.include_router(map_layers.router, prefix="/api")
-
+app.include_router(auth.router, prefix="/api")
+app.include_router(public_statistics.router, prefix="/api")
 
 @app.get("/")
 def root():
