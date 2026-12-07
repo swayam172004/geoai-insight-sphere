@@ -9,3 +9,6 @@ rasterio
 shapely
 requests>=2.31.0
 pymongo[srv]>=4.10.0
+pwdlib[argon2]>=0.2.1
+PyJWT>=2.10.1
+email-validator>=2.2.0
