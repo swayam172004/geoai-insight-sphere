@@ -40,6 +40,7 @@ from services.mongodb import (
     test_mongodb_connection,
     save_analysis,
     get_recent_analyses,
+    get_analysis_history,
 )
 
 
@@ -142,11 +143,11 @@ def health():
     }
 
 
+# MongoDB connection test
 @app.get("/api/database/test")
 def test_database(
     admin_authenticated: bool = Depends(require_admin),
 ):
-    """Test the MongoDB Atlas connection."""
     try:
         test_mongodb_connection()
 
@@ -170,12 +171,12 @@ def test_database(
         )
 
 
+# Insert a test analysis record
 @app.post("/api/database/test-insert")
 def test_database_insert(
     data: TestAnalysis,
     admin_authenticated: bool = Depends(require_admin),
 ):
-    """Insert a test analysis document into MongoDB."""
     try:
         record_id = save_analysis(data.model_dump())
 
@@ -197,12 +198,12 @@ def test_database_insert(
         )
 
 
+# Retrieve recent raw database records
 @app.get("/api/database/test-read")
 def test_database_read(
     limit: int = Query(default=10, ge=1, le=50),
     admin_authenticated: bool = Depends(require_admin),
 ):
-    """Retrieve recent analysis documents from MongoDB."""
     try:
         records = get_recent_analyses(limit)
 
@@ -220,6 +221,49 @@ def test_database_read(
             detail={
                 "success": False,
                 "message": "Could not retrieve analysis records from MongoDB."
+            }
+        )
+
+
+# Main analysis history API
+@app.get("/api/history")
+def read_analysis_history(
+    limit: int = Query(default=20, ge=1, le=100),
+    skip: int = Query(default=0, ge=0),
+    analysis_type: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=80,
+    ),
+    admin_authenticated: bool = Depends(require_admin),
+):
+    """Retrieve completed GeoAI analyses with pagination and optional filtering."""
+
+    try:
+        history = get_analysis_history(
+            limit=limit,
+            skip=skip,
+            analysis_type=analysis_type,
+        )
+
+        return {
+            "success": True,
+            "total": history["total"],
+            "count": len(history["records"]),
+            "limit": limit,
+            "skip": skip,
+            "analysis_type": analysis_type,
+            "records": history["records"],
+        }
+
+    except Exception:
+        logger.exception("Analysis history retrieval failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "success": False,
+                "message": "Could not retrieve analysis history."
             }
         )
 
