@@ -64,3 +64,44 @@ def get_recent_analyses(limit: int = 10) -> list:
         results.append(record)
 
     return results
+
+
+def get_analysis_history(
+    limit: int = 20,
+    skip: int = 0,
+    analysis_type: str | None = None,
+) -> dict:
+    """Retrieve completed analysis records, excluding database test entries."""
+
+    collection = get_analysis_collection()
+
+    query = {
+        "status": "completed",
+        "source_endpoint": {
+            "$exists": True,
+            "$nin": [None, ""],
+        },
+        "analysis_type": {
+            "$ne": "test",
+        },
+    }
+
+    if analysis_type:
+        query["analysis_type"] = analysis_type
+
+    total = collection.count_documents(query)
+
+    records = collection.find(query).sort(
+        "created_at", DESCENDING
+    ).skip(skip).limit(limit)
+
+    results = []
+
+    for record in records:
+        record["_id"] = str(record["_id"])
+        results.append(record)
+
+    return {
+        "total": total,
+        "records": results,
+    }
