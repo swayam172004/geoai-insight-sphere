@@ -5,6 +5,7 @@ import {
   getSessionToken,
   clearSessionToken,
 } from "@/lib/session";
+
 export type AuthUser = {
   id: string;
   email: string;
@@ -17,12 +18,10 @@ export type AuthResponse = {
   user: AuthUser;
 };
 
-// Keep the access token in memory only.
-// It will be cleared when the browser page is refreshed.
 let currentUser: AuthUser | null = null;
 
 export function getAccessToken(): string | null {
-  return accessToken;
+  return getSessionToken();
 }
 
 export function getCurrentUser(): AuthUser | null {
@@ -30,12 +29,12 @@ export function getCurrentUser(): AuthUser | null {
 }
 
 export function clearAuth(): void {
-  accessToken = null;
+  clearSessionToken();
   currentUser = null;
 }
 
 function saveAuth(data: AuthResponse): AuthResponse {
-  accessToken = data.access_token;
+  setSessionToken(data.access_token);
   currentUser = data.user;
   return data;
 }
@@ -86,14 +85,16 @@ export function login(
 }
 
 export async function fetchCurrentUser(): Promise<AuthUser> {
-  if (!accessToken) {
+  const token = getSessionToken();
+
+  if (!token) {
     throw new Error("Please log in first.");
   }
 
   const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${accessToken}`,
+      Authorization: `Bearer ${token}`,
     },
   });
 
