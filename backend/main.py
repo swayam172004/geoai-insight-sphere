@@ -1,11 +1,20 @@
 
 import asyncio
 import logging
+import os
+import secrets
 from contextlib import asynccontextmanager
 
 import ee
 
-from fastapi import FastAPI, Request, HTTPException, Query
+from fastapi import (
+    FastAPI,
+    Request,
+    HTTPException,
+    Query,
+    Depends,
+    Header,
+)
 from pydantic import BaseModel, Field
 from config import CORS_ORIGINS, GEE_PROJECT_ID
 
@@ -33,6 +42,7 @@ from services.mongodb import (
     get_recent_analyses,
 )
 
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -41,7 +51,31 @@ logging.basicConfig(
 logger = logging.getLogger("geoai")
 
 
-# MongoDB test document model
+def require_admin(
+    x_admin_key: str | None = Header(default=None),
+):
+    """Protect private database-management endpoints."""
+
+    expected_key = os.getenv("ADMIN_API_KEY", "").strip()
+
+    if not expected_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin access is not configured on the server.",
+        )
+
+    if not x_admin_key or not secrets.compare_digest(
+        x_admin_key,
+        expected_key,
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing admin key.",
+        )
+
+    return True
+
+
 class TestAnalysis(BaseModel):
     analysis_type: str = Field(default="test", max_length=50)
     latitude: float = Field(ge=-90, le=90)
@@ -108,9 +142,10 @@ def health():
     }
 
 
-# MongoDB connection test
 @app.get("/api/database/test")
-def test_database():
+def test_database(
+    admin_authenticated: bool = Depends(require_admin),
+):
     """Test the MongoDB Atlas connection."""
     try:
         test_mongodb_connection()
@@ -135,9 +170,11 @@ def test_database():
         )
 
 
-# Insert a test analysis record
 @app.post("/api/database/test-insert")
-def test_database_insert(data: TestAnalysis):
+def test_database_insert(
+    data: TestAnalysis,
+    admin_authenticated: bool = Depends(require_admin),
+):
     """Insert a test analysis document into MongoDB."""
     try:
         record_id = save_analysis(data.model_dump())
@@ -160,10 +197,10 @@ def test_database_insert(data: TestAnalysis):
         )
 
 
-# Retrieve recent analysis records
 @app.get("/api/database/test-read")
 def test_database_read(
-    limit: int = Query(default=10, ge=1, le=50)
+    limit: int = Query(default=10, ge=1, le=50),
+    admin_authenticated: bool = Depends(require_admin),
 ):
     """Retrieve recent analysis documents from MongoDB."""
     try:
