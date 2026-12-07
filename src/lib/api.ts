@@ -1,6 +1,8 @@
+
 export const API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string)?.trim().replace(/\/$/, "") ||
   "https://geoai-insight-sphere.onrender.com";
+
 
 export type AnalysisResult = {
   land_cover: string;
@@ -16,13 +18,19 @@ export type AnalysisResult = {
   summary: string;
 };
 
+
 export type ClassificationResult = {
   class_id: number;
   class_name: string;
-  confidence: number; // 0..1
+  confidence: number;
   probabilities: Record<string, number>;
-  model_info: { bands: string[]; patch_pixels: number; composite: string };
+  model_info: {
+    bands: string[];
+    patch_pixels: number;
+    composite: string;
+  };
 };
+
 
 export type AreaClassificationResult = {
   success: boolean;
@@ -53,10 +61,13 @@ export type AreaClassificationResult = {
     probabilities: Record<string, number>;
   }[];
 };
+
+
 export type StudyAreaGeometry = {
   type: "Polygon";
   coordinates: number[][][];
 };
+
 
 export type GeometryClassificationResult = {
   success: boolean;
@@ -79,57 +90,17 @@ export type GeometryClassificationResult = {
   };
   results: AreaClassificationResult["results"];
 };
-export type PredictionResult = {
-  id: string;
-  filename: string;
-  createdAt: string;
-  confidence: number;
-  landCover: string;
-  classes: {
-    label: string;
-    percent: number;
-    color: string;
-  }[];
-  previewUrl: string;
-  overlayUrl: string;
-};
 
-export type HistoryItem = {
-  id: string;
-  filename: string;
-  thumbnail: string;
-  date: string;
-  confidence: number;
-  landCover: string;
-};
-
-export type StatsPayload = {
-  totals: {
-    images: number;
-    predictions: number;
-    accuracy: number;
-    hectares: number;
-  };
-  monthly: {
-    month: string;
-    predictions: number;
-    accuracy: number;
-  }[];
-  distribution: {
-    name: string;
-    value: number;
-    color: string;
-  }[];
-  accuracy: {
-    model: string;
-    score: number;
-  }[];
-};
 
 export class ApiError extends Error {
   kind: "timeout" | "network" | "http";
   status?: number;
-  constructor(message: string, kind: "timeout" | "network" | "http", status?: number) {
+
+  constructor(
+    message: string,
+    kind: "timeout" | "network" | "http",
+    status?: number,
+  ) {
     super(message);
     this.name = "ApiError";
     this.kind = kind;
@@ -137,179 +108,250 @@ export class ApiError extends Error {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// FastAPI errors look like {"detail": {"error": "..."}} or {"detail": "..."}.
+const sleep = (ms: number) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+
 function extractDetail(text: string): string {
   try {
-    const j = JSON.parse(text);
-    const d = j?.detail ?? j;
-    if (typeof d === "string") return d;
-    if (typeof d?.error === "string") return d.error;
+    const payload = JSON.parse(text);
+    const detail = payload?.detail ?? payload;
+
+    if (typeof detail === "string") return detail;
+    if (typeof detail?.error === "string") return detail.error;
+    if (typeof detail?.message === "string") return detail.message;
   } catch {
-    /* not JSON */
+    // Response was not JSON.
   }
+
   return text.slice(0, 200);
 }
+
 
 async function request<T>(
   path: string,
   init?: RequestInit,
-  opts: { timeoutMs?: number; retries?: number } = {}
+  options: {
+    timeoutMs?: number;
+    retries?: number;
+  } = {},
 ): Promise<T> {
-  // Render free instances sleep when idle: allow a long first request and retry once.
-  const { timeoutMs = 60_000, retries = 1 } = opts;
+  const {
+    timeoutMs = 60_000,
+    retries = 1,
+  } = options;
+
   const url = `${API_BASE_URL}${path}`;
-  let lastErr: ApiError | undefined;
+  let lastError: ApiError | undefined;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(),
+      timeoutMs,
+    );
+
     try {
-      const res = await fetch(url, {
+      const response = await fetch(url, {
         ...init,
-        signal: ctrl.signal,
+        signal: controller.signal,
         headers: {
           Accept: "application/json",
-          // Only send Content-Type when there is a body (avoids needless CORS preflights).
-          ...(init?.body ? { "Content-Type": "application/json" } : {}),
+          ...(init?.body
+            ? { "Content-Type": "application/json" }
+            : {}),
           ...(init?.headers ?? {}),
         },
       });
 
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        const err = new ApiError(
-          extractDetail(text) || `${res.status} ${res.statusText}`,
+      if (!response.ok) {
+        const responseText = await response.text().catch(() => "");
+
+        const error = new ApiError(
+          extractDetail(responseText) ||
+            `${response.status} ${response.statusText}`,
           "http",
-          res.status
+          response.status,
         );
-        // 502/503/504 = server still starting up -> retry once.
-        if ([502, 503, 504].includes(res.status) && attempt < retries) {
-          lastErr = err;
+
+        if (
+          [502, 503, 504].includes(response.status) &&
+          attempt < retries
+        ) {
+          lastError = error;
           await sleep(3000);
           continue;
         }
-        throw err;
+
+        throw error;
       }
-      return (await res.json()) as T;
-    } catch (e) {
-      if (e instanceof ApiError) throw e;
-      const aborted = (e as Error).name === "AbortError";
-      lastErr = new ApiError(
+
+      return (await response.json()) as T;
+
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
+      const aborted =
+        error instanceof Error &&
+        error.name === "AbortError";
+
+      lastError = new ApiError(
         aborted
-          ? "The backend took too long to respond (it may be waking up). Please try again."
-          : `Cannot reach the backend at ${API_BASE_URL} (server down, wrong URL, or CORS).`,
-        aborted ? "timeout" : "network"
+          ? "The backend took too long to respond. Please try again."
+          : `Cannot reach the backend at ${API_BASE_URL}. Check the server and CORS configuration.`,
+        aborted ? "timeout" : "network",
       );
+
       if (attempt < retries) {
         await sleep(2000);
         continue;
       }
-      throw lastErr;
+
+      throw lastError;
+
     } finally {
       clearTimeout(timer);
     }
   }
-  throw lastErr ?? new ApiError("Request failed", "network");
+
+  throw lastError ?? new ApiError("Request failed", "network");
 }
 
+
 export const api = {
-  // Wake the backend up (Render free tier sleeps) and report Earth Engine status.
-  async health(): Promise<{ status: string; earth_engine: { initialized: boolean; error: string | null } }> {
-    return request("/health", undefined, { timeoutMs: 90_000, retries: 0 });
+
+  // Check backend and Earth Engine availability.
+  async health(): Promise<{
+    status: string;
+    earth_engine: {
+      initialized: boolean;
+      error: string | null;
+    };
+  }> {
+    return request(
+      "/health",
+      undefined,
+      {
+        timeoutMs: 90_000,
+        retries: 0,
+      },
+    );
   },
 
-  // Real AI land-cover prediction (Sentinel-2 patch -> ONNX model on the backend).
-  async classify(latitude: number, longitude: number): Promise<ClassificationResult> {
-    return request<ClassificationResult>("/api/classify", {
-      method: "POST",
-      body: JSON.stringify({ latitude, longitude }),
-    });
-  },
-  async classifyArea(
-  latitude: number,
-  longitude: number,
-  area_km: 1 | 2 | 5
-      ): Promise<AreaClassificationResult> {
-  return request<AreaClassificationResult>("/api/classify-area", {
-    method: "POST",
-    body: JSON.stringify({
-      latitude,
-      longitude,
-      area_km,
-    }),
-  }, { timeoutMs: 120_000, retries: 1 });
-},
- 
-  async classifyGeometry(
-  geometry: StudyAreaGeometry
-): Promise<GeometryClassificationResult> {
-  return request<GeometryClassificationResult>("/api/classify-geometry", {
-    method: "POST",
-    body: JSON.stringify({ geometry }),
-  }, { timeoutMs: 120_000, retries: 1 });
-},
-  async analyze(
-    latitude: number,
-    longitude: number
-  ): Promise<AnalysisResult> {
-    return request<AnalysisResult>("/api/analyze", {
-      method: "POST",
-      body: JSON.stringify({
-        latitude,
-        longitude,
-      }),
-    });
-  },
 
-  // The backend has no image-prediction model yet, so this returns demo data.
-  async predict(file: File): Promise<PredictionResult> {
-    const { mockPrediction } = await import("./mock-data");
-    await new Promise((r) => setTimeout(r, 1200));
-    return mockPrediction(file.name);
-  },
-
-  // History and statistics are demo data (no backend route exists for them).
-
-  async history(): Promise<HistoryItem[]> {
-    const { mockHistory } = await import("./mock-data");
-    return mockHistory;
-  },
-
-  async statistics(): Promise<StatsPayload> {
-    const { mockStats } = await import("./mock-data");
-    return mockStats;
-  },
-
-  // Map layers are frontend-side placeholders (no /api/map/... backend routes).
-  
-// Fetch real Earth Engine map tiles for the Interactive Map.
-async mapLayer(
-  kind:
-    | "ndvi"
-    | "ndwi"
-    | "ndbi"
-    | "landcover"
-    | "sentinel"
-    | "elevation"
-    | "slope"
-): Promise<{
-  success: boolean;
-  layer: string;
-  tile_url: string;
-  attribution: string;
-}> {
-  return request(`/api/map-layers/${kind}`, undefined, {
-    timeoutMs: 120_000,
-    retries: 1,
-  });
-},
-
-    async landSurface(
+  // AI point classification.
+  async classify(
     latitude: number,
     longitude: number,
-    radius_meters: number = 1000
+  ): Promise<ClassificationResult> {
+    return request<ClassificationResult>(
+      "/api/classify",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          latitude,
+          longitude,
+        }),
+      },
+    );
+  },
+
+
+  // Study-area classification.
+  async classifyArea(
+    latitude: number,
+    longitude: number,
+    area_km: 1 | 2 | 5,
+  ): Promise<AreaClassificationResult> {
+    return request<AreaClassificationResult>(
+      "/api/classify-area",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          latitude,
+          longitude,
+          area_km,
+        }),
+      },
+      {
+        timeoutMs: 120_000,
+        retries: 1,
+      },
+    );
+  },
+
+
+  // Classification of a selected polygon.
+  async classifyGeometry(
+    geometry: StudyAreaGeometry,
+  ): Promise<GeometryClassificationResult> {
+    return request<GeometryClassificationResult>(
+      "/api/classify-geometry",
+      {
+        method: "POST",
+        body: JSON.stringify({ geometry }),
+      },
+      {
+        timeoutMs: 120_000,
+        retries: 1,
+      },
+    );
+  },
+
+
+  // Composite environmental analysis.
+  async analyze(
+    latitude: number,
+    longitude: number,
+  ): Promise<AnalysisResult> {
+    return request<AnalysisResult>(
+      "/api/analyze",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          latitude,
+          longitude,
+        }),
+      },
+    );
+  },
+
+
+  // Fetch real Earth Engine map tiles.
+  async mapLayer(
+    kind:
+      | "ndvi"
+      | "ndwi"
+      | "ndbi"
+      | "landcover"
+      | "sentinel"
+      | "elevation"
+      | "slope",
+  ): Promise<{
+    success: boolean;
+    layer: string;
+    tile_url: string;
+    attribution: string;
+  }> {
+    return request(
+      `/api/map-layers/${kind}`,
+      undefined,
+      {
+        timeoutMs: 120_000,
+        retries: 1,
+      },
+    );
+  },
+
+
+  // Land-surface analysis.
+  async landSurface(
+    latitude: number,
+    longitude: number,
+    radius_meters: number = 1000,
   ) {
     return request<{
       status: string;
@@ -328,9 +370,16 @@ async mapLayer(
           percentage: number;
         }[];
       };
-    }>("/api/land-surface/analyze", {
-      method: "POST",
-      body: JSON.stringify({ latitude, longitude, radius_meters }),
-    });
+    }>(
+      "/api/land-surface/analyze",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          latitude,
+          longitude,
+          radius_meters,
+        }),
+      },
+    );
   },
 };
