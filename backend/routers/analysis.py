@@ -1,7 +1,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from models.request_models import CoordinateRequest
 from models.response_models import AnalysisResponse
@@ -10,10 +10,10 @@ from services.terrain import fetch_elevation, fetch_slope
 from services.vegetation import fetch_indices
 from services.weather import fetch_weather
 from services.analysis_history import record_analysis
+from services.auth import get_optional_current_user
 
 router = APIRouter(tags=["Composite Intelligence"])
 
-# The five Earth Engine lookups are independent, so run them at the same time.
 _executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ee")
 
 
@@ -48,7 +48,10 @@ def generate_natural_summary(
 
 
 @router.post("/analyze", response_model=AnalysisResponse)
-def analyze_composite(request: CoordinateRequest):
+def analyze_composite(
+    request: CoordinateRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         lat, lon = request.latitude, request.longitude
 
@@ -91,8 +94,6 @@ def analyze_composite(request: CoordinateRequest):
             summary=summary,
         )
 
-        # Save only after the analysis has completed successfully.
-        # MongoDB errors are handled inside record_analysis.
         record_analysis(
             analysis_type="composite_analysis",
             source_endpoint="/api/analyze",
@@ -101,6 +102,7 @@ def analyze_composite(request: CoordinateRequest):
                 "longitude": lon,
             },
             result_data=response,
+            user_id=current_user["id"] if current_user else None,
         )
 
         return response
