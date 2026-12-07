@@ -16,15 +16,16 @@ def get_ndvi(request: CoordinateRequest):
         res = fetch_ndvi(request.latitude, request.longitude)
         response = NDVIResponse(**res)
 
-        record_analysis(
-            analysis_type="ndvi_analysis",
-            source_endpoint="/api/ndvi",
-            input_data={
-                "latitude": request.latitude,
-                "longitude": request.longitude,
-            },
-            result_data=response,
-        )
+        if response.success:
+            record_analysis(
+                analysis_type="ndvi_analysis",
+                source_endpoint="/api/ndvi",
+                input_data={
+                    "latitude": request.latitude,
+                    "longitude": request.longitude,
+                },
+                result_data=response,
+            )
 
         return response
 
@@ -46,7 +47,10 @@ def get_ndwi(request: CoordinateRequest):
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"success": False, "error": f"NDWI calculation failure: {str(e)}"}
+            detail={
+                "success": False,
+                "error": f"NDWI calculation failure: {str(e)}",
+            },
         )
 
 
@@ -58,5 +62,8 @@ def get_ndbi(request: CoordinateRequest):
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"success": False, "error": f"NDBI calculation failure: {str(e)}"}
+            detail={
+                "success": False,
+                "error": f"NDBI calculation failure: {str(e)}",
+            },
         )
