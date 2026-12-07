@@ -14,12 +14,13 @@ def record_analysis(
     input_data: dict[str, Any],
     result_data: Any,
 ):
-    """
-    Store a successful GeoAI analysis in MongoDB.
+    """Save a successful analysis without interrupting the analysis."""
 
-    Database failures must not interrupt a successful
-    Earth Engine or AI analysis.
-    """
+    logger.info(
+        "History recording started: %s | %s",
+        analysis_type,
+        source_endpoint,
+    )
 
     try:
         document = {
@@ -30,11 +31,19 @@ def record_analysis(
             "result": jsonable_encoder(result_data),
         }
 
-        return save_analysis(document)
+        record_id = save_analysis(document)
+
+        logger.info(
+            "HISTORY SAVE SUCCESS: %s | MongoDB ID: %s",
+            analysis_type,
+            record_id,
+        )
+
+        return record_id
 
     except Exception:
         logger.exception(
-            "Could not save %s analysis to MongoDB",
+            "HISTORY SAVE FAILED: %s",
             analysis_type,
         )
         return None
