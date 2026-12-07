@@ -1,4 +1,4 @@
-
+import { getSessionToken } from "@/lib/session";
 export const API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string)?.trim().replace(/\/$/, "") ||
   "https://geoai-insight-sphere.onrender.com";
