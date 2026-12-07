@@ -1,3 +1,4 @@
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -5,8 +6,13 @@ from services.land_surface import (
     analyze_land_surface,
     analyze_land_surface_geometry,
 )
+from services.analysis_history import record_analysis
 
-router = APIRouter(prefix="/land-surface", tags=["Land Surface Analysis"])
+
+router = APIRouter(
+    prefix="/land-surface",
+    tags=["Land Surface Analysis"],
+)
 
 
 class LandSurfaceRequest(BaseModel):
@@ -27,7 +33,24 @@ async def analyze_land_surface_route(request: LandSurfaceRequest):
             request.longitude,
             request.radius_meters,
         )
-        return {"status": "success", "data": result}
+
+        response = {
+            "status": "success",
+            "data": result,
+        }
+
+        record_analysis(
+            analysis_type="land_surface_analysis",
+            source_endpoint="/api/land-surface/analyze",
+            input_data={
+                "latitude": request.latitude,
+                "longitude": request.longitude,
+                "radius_meters": request.radius_meters,
+            },
+            result_data=response,
+        )
+
+        return response
 
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -42,7 +65,22 @@ async def analyze_land_surface_geometry_route(
 ):
     try:
         result = analyze_land_surface_geometry(request.geometry)
-        return {"status": "success", "data": result}
+
+        response = {
+            "status": "success",
+            "data": result,
+        }
+
+        record_analysis(
+            analysis_type="land_surface_geometry_analysis",
+            source_endpoint="/api/land-surface/analyze-geometry",
+            input_data={
+                "geometry": request.geometry,
+            },
+            result_data=response,
+        )
+
+        return response
 
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
