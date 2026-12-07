@@ -43,7 +43,21 @@ def get_ndvi(request: CoordinateRequest):
 def get_ndwi(request: CoordinateRequest):
     try:
         res = fetch_ndwi(request.latitude, request.longitude)
-        return NDWIResponse(**res)
+        response = NDWIResponse(**res)
+
+        if response.success:
+            record_analysis(
+                analysis_type="ndwi_analysis",
+                source_endpoint="/api/ndwi",
+                input_data={
+                    "latitude": request.latitude,
+                    "longitude": request.longitude,
+                },
+                result_data=response,
+            )
+
+        return response
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -58,7 +72,21 @@ def get_ndwi(request: CoordinateRequest):
 def get_ndbi(request: CoordinateRequest):
     try:
         res = fetch_ndbi(request.latitude, request.longitude)
-        return NDBIResponse(**res)
+        response = NDBIResponse(**res)
+
+        if response.success:
+            record_analysis(
+                analysis_type="ndbi_analysis",
+                source_endpoint="/api/ndbi",
+                input_data={
+                    "latitude": request.latitude,
+                    "longitude": request.longitude,
+                },
+                result_data=response,
+            )
+
+        return response
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
