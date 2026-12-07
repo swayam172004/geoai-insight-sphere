@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pymongo import MongoClient, DESCENDING
 from pymongo.collection import Collection
 
+
 _client = None
 
 
@@ -104,4 +105,144 @@ def get_analysis_history(
     return {
         "total": total,
         "records": results,
+    }
+
+
+def get_analysis_statistics() -> dict:
+    """Calculate real project statistics from completed analyses."""
+
+    collection = get_analysis_collection()
+
+    query = {
+        "status": "completed",
+        "source_endpoint": {
+            "$exists": True,
+            "$nin": [None, ""],
+        },
+        "analysis_type": {
+            "$ne": "test",
+        },
+    }
+
+    total_analyses = collection.count_documents(query)
+
+    # Count analyses by type.
+    type_rows = list(collection.aggregate([
+        {"$match": query},
+        {
+            "$group": {
+                "_id": "$analysis_type",
+                "count": {"$sum": 1},
+            }
+        },
+        {"$sort": {"count": -1, "_id": 1}},
+    ]))
+
+    analysis_type_distribution = [
+        {
+            "analysis_type": row["_id"] or "unknown",
+            "count": row["count"],
+        }
+        for row in type_rows
+    ]
+
+    # Count analyses containing point coordinates.
+    coordinate_query = {
+        **query,
+        "input.latitude": {"$type": "number"},
+        "input.longitude": {"$type": "number"},
+    }
+
+    coordinate_analyses = collection.count_documents(
+        coordinate_query
+    )
+
+    # Count unique point-coordinate pairs.
+    unique_location_rows = list(collection.aggregate([
+        {"$match": coordinate_query},
+        {
+            "$group": {
+                "_id": {
+                    "latitude": "$input.latitude",
+                    "longitude": "$input.longitude",
+                }
+            }
+        },
+        {"$count": "total"},
+    ]))
+
+    unique_coordinate_locations = (
+        unique_location_rows[0]["total"]
+        if unique_location_rows
+        else 0
+    )
+
+    # Group completed analyses by month.
+    monthly_rows = list(collection.aggregate([
+        {"$match": query},
+        {
+            "$addFields": {
+                "_created_at_date": {
+                    "$convert": {
+                        "input": "$created_at",
+                        "to": "date",
+                        "onError": None,
+                        "onNull": None,
+                    }
+                }
+            }
+        },
+        {
+            "$match": {
+                "_created_at_date": {"$ne": None}
+            }
+        },
+        {
+            "$group": {
+                "_id": {
+                    "$dateToString": {
+                        "format": "%Y-%m",
+                        "date": "$_created_at_date",
+                        "timezone": "UTC",
+                    }
+                },
+                "count": {"$sum": 1},
+            }
+        },
+        {"$sort": {"_id": 1}},
+    ]))
+
+    monthly_activity = [
+        {
+            "month": row["_id"],
+            "count": row["count"],
+        }
+        for row in monthly_rows
+    ]
+
+    # Find the most recent analysis.
+    latest_record = collection.find_one(
+        query,
+        {"created_at": 1},
+        sort=[("created_at", DESCENDING)],
+    )
+
+    latest_analysis_at = None
+
+    if latest_record:
+        created_at = latest_record.get("created_at")
+
+        if isinstance(created_at, datetime):
+            latest_analysis_at = created_at.isoformat()
+        elif created_at is not None:
+            latest_analysis_at = str(created_at)
+
+    return {
+        "total_analyses": total_analyses,
+        "analysis_types_count": len(type_rows),
+        "coordinate_analyses": coordinate_analyses,
+        "unique_coordinate_locations": unique_coordinate_locations,
+        "latest_analysis_at": latest_analysis_at,
+        "analysis_type_distribution": analysis_type_distribution,
+        "monthly_activity": monthly_activity,
     }
