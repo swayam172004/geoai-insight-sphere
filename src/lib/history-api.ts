@@ -42,15 +42,15 @@ export type AnalysisStatisticsResponse = {
   statistics: AnalysisStatistics;
 };
 
-async function authorizedGet<T>(
+async function get<T>(
   path: string,
-  adminKey: string,
+  headers: Record<string, string> = {},
 ): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
-      "X-Admin-Key": adminKey,
+      ...headers,
     },
   });
 
@@ -70,34 +70,6 @@ async function authorizedGet<T>(
   return payload as T;
 }
 
-async function authenticatedGet<T>(
-  path: string,
-  accessToken: string,
-): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-
-  const payload = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    const detail =
-      typeof payload?.detail === "string"
-        ? payload.detail
-        : payload?.detail?.message ||
-          payload?.detail?.error ||
-          "Unable to retrieve your data.";
-
-    throw new Error(detail);
-  }
-
-  return payload as T;
-}
-
 export async function fetchAnalysisHistory(
   adminKey: string,
   limit = 100,
@@ -108,9 +80,9 @@ export async function fetchAnalysisHistory(
     skip: String(skip),
   });
 
-  return authorizedGet<AnalysisHistoryResponse>(
+  return get<AnalysisHistoryResponse>(
     `/api/history?${params.toString()}`,
-    adminKey,
+    { "X-Admin-Key": adminKey },
   );
 }
 
@@ -124,18 +96,23 @@ export async function fetchMyAnalysisHistory(
     skip: String(skip),
   });
 
-  return authenticatedGet<AnalysisHistoryResponse>(
+  return get<AnalysisHistoryResponse>(
     `/api/my/history?${params.toString()}`,
-    accessToken,
+    { Authorization: `Bearer ${accessToken}` },
   );
 }
 
 export async function fetchAnalysisStatistics(
   adminKey: string,
 ): Promise<AnalysisStatisticsResponse> {
-  return authorizedGet<AnalysisStatisticsResponse>(
+  return get<AnalysisStatisticsResponse>(
     "/api/statistics",
-    adminKey,
+    { "X-Admin-Key": adminKey },
   );
 }
- 
+
+export async function fetchPublicAnalysisStatistics(): Promise<AnalysisStatisticsResponse> {
+  return get<AnalysisStatisticsResponse>(
+    "/api/public/statistics",
+  );
+}
