@@ -57,13 +57,22 @@ function formatMonth(value: string): string {
   });
 }
 
+
 function formatDate(value: string | null): string {
   if (!value) return "No analyses yet";
 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Unavailable";
 
-  return date.toLocaleString();
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
 }
 
 function StatsPage() {
