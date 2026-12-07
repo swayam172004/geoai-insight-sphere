@@ -64,9 +64,20 @@ def analyze_study_area(request: AreaAnalysisRequest):
 
 @router.post("/classify-geometry")
 def analyze_selected_geometry(request: GeometryAnalysisRequest):
-    """Analyze the exact polygon selected on the Interactive Map."""
+    """Analyze a selected polygon and save successful results."""
     try:
-        return classify_geometry(request.geometry)
+        result = classify_geometry(request.geometry)
+
+        record_analysis(
+            analysis_type="geometry_classification",
+            source_endpoint="/api/classify-geometry",
+            input_data={
+                "geometry": request.geometry,
+            },
+            result_data=result,
+        )
+
+        return result
 
     except ModelNotAvailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
