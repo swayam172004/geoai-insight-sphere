@@ -13,8 +13,9 @@ def record_analysis(
     source_endpoint: str,
     input_data: dict[str, Any],
     result_data: Any,
+    user_id: str | None = None,
 ):
-    """Save a successful analysis without interrupting the analysis."""
+    """Save a successful analysis, optionally linked to an authenticated user."""
 
     logger.info(
         "History recording started: %s | %s",
@@ -30,6 +31,10 @@ def record_analysis(
             "input": jsonable_encoder(input_data),
             "result": jsonable_encoder(result_data),
         }
+
+        # Attach only a server-verified user ID.
+        if user_id:
+            document["user_id"] = user_id
 
         record_id = save_analysis(document)
 
