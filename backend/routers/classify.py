@@ -1,16 +1,20 @@
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from models.request_models import CoordinateRequest
 from models.response_models import ClassificationResponse
 from services.classifier import ModelNotAvailable, NoImageryError, classify
 from services.analysis_history import record_analysis
+from services.auth import get_optional_current_user
 
 router = APIRouter(tags=["AI Classification"])
 
 
 @router.post("/classify", response_model=ClassificationResponse)
-def classify_location(request: CoordinateRequest):
+def classify_location(
+    request: CoordinateRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         result = classify(request.latitude, request.longitude)
 
@@ -25,6 +29,7 @@ def classify_location(request: CoordinateRequest):
                 "longitude": request.longitude,
             },
             result_data=response,
+            user_id=current_user["id"] if current_user else None,
         )
 
         return response
