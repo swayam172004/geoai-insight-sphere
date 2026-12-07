@@ -1,13 +1,14 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from services.area_classifier import classify_area, classify_geometry
 from services.area_imagery import AreaImageryError
 from services.classifier import ModelNotAvailable
 from services.analysis_history import record_analysis
+from services.auth import get_optional_current_user
 
 
 router = APIRouter(tags=["Study Area AI Analysis"])
@@ -24,7 +25,10 @@ class GeometryAnalysisRequest(BaseModel):
 
 
 @router.post("/classify-area")
-def analyze_study_area(request: AreaAnalysisRequest):
+def analyze_study_area(
+    request: AreaAnalysisRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     """Analyze a square study area and save successful results."""
     try:
         result = classify_area(
@@ -42,6 +46,7 @@ def analyze_study_area(request: AreaAnalysisRequest):
                 "area_km": request.area_km,
             },
             result_data=result,
+            user_id=current_user["id"] if current_user else None,
         )
 
         return result
@@ -63,7 +68,10 @@ def analyze_study_area(request: AreaAnalysisRequest):
 
 
 @router.post("/classify-geometry")
-def analyze_selected_geometry(request: GeometryAnalysisRequest):
+def analyze_selected_geometry(
+    request: GeometryAnalysisRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     """Analyze a selected polygon and save successful results."""
     try:
         result = classify_geometry(request.geometry)
@@ -75,6 +83,7 @@ def analyze_selected_geometry(request: GeometryAnalysisRequest):
                 "geometry": request.geometry,
             },
             result_data=result,
+            user_id=current_user["id"] if current_user else None,
         )
 
         return result
