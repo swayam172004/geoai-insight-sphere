@@ -1,6 +1,10 @@
 
 import { API_BASE_URL } from "@/lib/api";
-
+import {
+  setSessionToken,
+  getSessionToken,
+  clearSessionToken,
+} from "@/lib/session";
 export type AuthUser = {
   id: string;
   email: string;
@@ -15,7 +19,6 @@ export type AuthResponse = {
 
 // Keep the access token in memory only.
 // It will be cleared when the browser page is refreshed.
-let accessToken: string | null = null;
 let currentUser: AuthUser | null = null;
 
 export function getAccessToken(): string | null {
