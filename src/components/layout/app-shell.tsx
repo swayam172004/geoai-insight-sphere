@@ -22,6 +22,7 @@ const nav = [
   { to: "/map", label: "Interactive Map", icon: Map },
   { to: "/statistics", label: "Statistics", icon: BarChart3 },
   { to: "/history", label: "History", icon: History },
+  { to: "/my-history", label: "My History", icon: History },
   { to: "/about", label: "About", icon: Info },
   { to: "/auth", label: "Account", icon: UserRound },
 ] as const;
