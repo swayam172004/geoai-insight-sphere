@@ -41,9 +41,11 @@ from services.mongodb import (
     test_mongodb_connection,
     save_analysis,
     get_recent_analyses,
-    get_analysis_history,get_analysis_statistics,
+    get_analysis_history,
+    get_analysis_statistics,
+    get_user_analysis_history,
 )
-
+from services.auth import get_current_user
 
 logging.basicConfig(
     level=logging.INFO,
@@ -269,6 +271,48 @@ def read_analysis_history(
             }
         )
 
+
+@app.get("/api/my/history")
+def read_my_analysis_history(
+    limit: int = Query(default=20, ge=1, le=100),
+    skip: int = Query(default=0, ge=0),
+    analysis_type: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=80,
+    ),
+    current_user: dict = Depends(get_current_user),
+):
+    """Retrieve only the authenticated user's analysis history."""
+
+    try:
+        history = get_user_analysis_history(
+            user_id=current_user["id"],
+            limit=limit,
+            skip=skip,
+            analysis_type=analysis_type,
+        )
+
+        return {
+            "success": True,
+            "total": history["total"],
+            "count": len(history["records"]),
+            "limit": limit,
+            "skip": skip,
+            "analysis_type": analysis_type,
+            "records": history["records"],
+        }
+
+    except Exception:
+        logger.exception("Personal analysis history retrieval failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "success": False,
+                "message": "Could not retrieve your analysis history.",
+            },
+        )
 
 @app.get("/api/statistics")
 def read_analysis_statistics(
