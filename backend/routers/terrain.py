@@ -1,17 +1,21 @@
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from models.request_models import CoordinateRequest
 from models.response_models import ElevationResponse, SlopeResponse
 from services.terrain import fetch_elevation, fetch_slope
 from services.analysis_history import record_analysis
+from services.auth import get_optional_current_user
 
 
 router = APIRouter(tags=["Terrain Analysis"])
 
 
 @router.post("/elevation", response_model=ElevationResponse)
-def get_elevation(request: CoordinateRequest):
+def get_elevation(
+    request: CoordinateRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         res = fetch_elevation(request.latitude, request.longitude)
         response = ElevationResponse(**res)
@@ -25,6 +29,7 @@ def get_elevation(request: CoordinateRequest):
                     "longitude": request.longitude,
                 },
                 result_data=response,
+                user_id=current_user["id"] if current_user else None,
             )
 
         return response
@@ -40,7 +45,10 @@ def get_elevation(request: CoordinateRequest):
 
 
 @router.post("/slope", response_model=SlopeResponse)
-def get_slope(request: CoordinateRequest):
+def get_slope(
+    request: CoordinateRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         res = fetch_slope(request.latitude, request.longitude)
         response = SlopeResponse(**res)
@@ -54,6 +62,7 @@ def get_slope(request: CoordinateRequest):
                     "longitude": request.longitude,
                 },
                 result_data=response,
+                user_id=current_user["id"] if current_user else None,
             )
 
         return response
