@@ -40,7 +40,7 @@ from services.mongodb import (
     test_mongodb_connection,
     save_analysis,
     get_recent_analyses,
-    get_analysis_history,
+    get_analysis_history,get_analysis_statistics,
 )
 
 
@@ -267,6 +267,31 @@ def read_analysis_history(
             }
         )
 
+
+@app.get("/api/statistics")
+def read_analysis_statistics(
+    admin_authenticated: bool = Depends(require_admin),
+):
+    """Retrieve real MongoDB-based GeoAI statistics."""
+
+    try:
+        statistics = get_analysis_statistics()
+
+        return {
+            "success": True,
+            "statistics": statistics,
+        }
+
+    except Exception:
+        logger.exception("Analysis statistics retrieval failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "success": False,
+                "message": "Could not calculate analysis statistics."
+            }
+        )
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
