@@ -246,3 +246,45 @@ def get_analysis_statistics() -> dict:
         "analysis_type_distribution": analysis_type_distribution,
         "monthly_activity": monthly_activity,
     }
+
+def get_user_analysis_history(
+    user_id: str,
+    limit: int = 20,
+    skip: int = 0,
+    analysis_type: str | None = None,
+) -> dict:
+    """Retrieve only completed analyses owned by one authenticated user."""
+
+    collection = get_analysis_collection()
+
+    query = {
+        "user_id": user_id,
+        "status": "completed",
+        "source_endpoint": {
+            "$exists": True,
+            "$nin": [None, ""],
+        },
+        "analysis_type": {
+            "$ne": "test",
+        },
+    }
+
+    if analysis_type:
+        query["analysis_type"] = analysis_type
+
+    total = collection.count_documents(query)
+
+    records = collection.find(query).sort(
+        "created_at", DESCENDING
+    ).skip(skip).limit(limit)
+
+    results = []
+
+    for record in records:
+        record["_id"] = str(record["_id"])
+        results.append(record)
+
+    return {
+        "total": total,
+        "records": results,
+    }
