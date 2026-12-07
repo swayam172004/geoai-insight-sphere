@@ -8,7 +8,6 @@ import {
   History,
   Info,
   Menu,
-  Globe2,
   UserRound,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -138,8 +137,13 @@ function SidebarInner({
   return (
     <>
       <div className="flex items-center gap-3 border-b border-border/60 px-5 py-5">
-        <div className="relative grid h-10 w-10 place-items-center rounded-xl bg-[image:var(--gradient-primary)] shadow-[0_0_25px_-5px_oklch(0.78_0.17_210/0.7)]">
-          <Globe2 className="h-5 w-5 text-primary-foreground" />
+        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-lg">
+  <img
+    src="/GeoAI%20Earth%20Intelligence%20Branding.png"
+    alt="GeoAI Logo"
+    className="h-full w-full object-contain"
+  />
+</div>
         </div>
         <div className="min-w-0">
           <div className="truncate font-display text-base font-semibold leading-tight">GeoAI</div>
