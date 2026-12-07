@@ -1,3 +1,4 @@
+
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, HTTPException, status
@@ -8,11 +9,11 @@ from services.landcover import fetch_landcover
 from services.terrain import fetch_elevation, fetch_slope
 from services.vegetation import fetch_indices
 from services.weather import fetch_weather
+from services.analysis_history import record_analysis
 
 router = APIRouter(tags=["Composite Intelligence"])
 
-# The five Earth Engine lookups are independent, so run them at the same time
-# (total latency = slowest call instead of the sum of all calls).
+# The five Earth Engine lookups are independent, so run them at the same time.
 _executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ee")
 
 
@@ -24,20 +25,26 @@ def generate_natural_summary(
     elevation: float,
     weather_ok: bool = True,
 ) -> str:
-    """Deterministic, rule-based summary built only from the measured values."""
+    """Deterministic, rule-based summary built only from measured values."""
     slope_desc = {
         "Flat": "flat",
         "Gentle": "gently sloping",
         "Moderate": "moderately sloping",
         "Steep": "steeply sloping",
     }.get(slope_category, slope_category.lower())
-    text = (
+
+    summary = (
         f"This location is primarily {land_cover.lower()} with {ndvi_health.lower()} vegetation. "
         f"The terrain is {slope_desc} ({terrain_type.lower()}, about {elevation:.0f} m above sea level)."
     )
+
     if not weather_ok:
-        text += " Climate data was unavailable, so the temperature, humidity and rainfall shown are defaults."
-    return text
+        summary += (
+            " Climate data was unavailable, so the temperature, humidity "
+            "and rainfall shown are defaults."
+        )
+
+    return summary
 
 
 @router.post("/analyze", response_model=AnalysisResponse)
@@ -52,8 +59,14 @@ def analyze_composite(request: CoordinateRequest):
             "slope": _executor.submit(fetch_slope, lat, lon),
             "weather": _executor.submit(fetch_weather, lat, lon),
         }
-        r = {name: f.result() for name, f in futures.items()}  # re-raises any failure
-        lc, idx, elev, slope, weather = r["lc"], r["idx"], r["elev"], r["slope"], r["weather"]
+
+        r = {name: future.result() for name, future in futures.items()}
+
+        lc = r["lc"]
+        idx = r["idx"]
+        elev = r["elev"]
+        slope = r["slope"]
+        weather = r["weather"]
 
         summary = generate_natural_summary(
             land_cover=lc.get("label_name", "Unknown"),
@@ -64,7 +77,7 @@ def analyze_composite(request: CoordinateRequest):
             weather_ok=weather.get("success", False),
         )
 
-        return AnalysisResponse(
+        response = AnalysisResponse(
             land_cover=lc.get("label_name", "Unknown"),
             label_id=lc.get("label_id", 0),
             ndvi=idx.get("ndvi_mean", 0.0),
@@ -77,8 +90,26 @@ def analyze_composite(request: CoordinateRequest):
             rainfall=weather.get("rainfall", 0.0),
             summary=summary,
         )
+
+        # Save only after the analysis has completed successfully.
+        # MongoDB errors are handled inside record_analysis.
+        record_analysis(
+            analysis_type="composite_analysis",
+            source_endpoint="/api/analyze",
+            input_data={
+                "latitude": lat,
+                "longitude": lon,
+            },
+            result_data=response,
+        )
+
+        return response
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"success": False, "error": f"Composite analysis failed: {e}"},
+            detail={
+                "success": False,
+                "error": f"Composite analysis failed: {e}",
+            },
         )
