@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from services.land_surface import (
@@ -7,6 +7,7 @@ from services.land_surface import (
     analyze_land_surface_geometry,
 )
 from services.analysis_history import record_analysis
+from services.auth import get_optional_current_user
 
 
 router = APIRouter(
@@ -26,7 +27,10 @@ class LandSurfaceGeometryRequest(BaseModel):
 
 
 @router.post("/analyze")
-async def analyze_land_surface_route(request: LandSurfaceRequest):
+async def analyze_land_surface_route(
+    request: LandSurfaceRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     try:
         result = analyze_land_surface(
             request.latitude,
@@ -48,6 +52,7 @@ async def analyze_land_surface_route(request: LandSurfaceRequest):
                 "radius_meters": request.radius_meters,
             },
             result_data=response,
+            user_id=current_user["id"] if current_user else None,
         )
 
         return response
@@ -62,6 +67,7 @@ async def analyze_land_surface_route(request: LandSurfaceRequest):
 @router.post("/analyze-geometry")
 async def analyze_land_surface_geometry_route(
     request: LandSurfaceGeometryRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
 ):
     try:
         result = analyze_land_surface_geometry(request.geometry)
@@ -78,6 +84,7 @@ async def analyze_land_surface_geometry_route(
                 "geometry": request.geometry,
             },
             result_data=response,
+            user_id=current_user["id"] if current_user else None,
         )
 
         return response
