@@ -622,7 +622,7 @@ useEffect(() => {
       };
 
       if (temporaryLayer._geoaiTemp) {
-        const geo = (layer as LType.Polygon).toGeoJSON().geometry;
+        const geo = (layer as unknown as LType.Polygon).toGeoJSON().geometry;
         if (geo?.type === "Polygon") {
           geometry = geo as StudyAreaGeometry;
         }
