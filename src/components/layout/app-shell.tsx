@@ -1,3 +1,4 @@
+
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
@@ -28,7 +29,9 @@ const nav = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useRouterState({
+    select: (s) => s.location.pathname,
+  });
 
   return (
     <div className="relative flex min-h-screen w-full text-foreground">
@@ -48,6 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setMobileOpen(false)}
               className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm lg:hidden"
             />
+
             <motion.aside
               initial={{ x: -320 }}
               animate={{ x: 0 }}
@@ -55,7 +59,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               transition={{ type: "spring", damping: 24 }}
               className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border/60 bg-sidebar/95 backdrop-blur-2xl lg:hidden"
             >
-              <SidebarInner pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+              <SidebarInner
+                pathname={pathname}
+                onNavigate={() => setMobileOpen(false)}
+              />
             </motion.aside>
           </>
         )}
@@ -73,15 +80,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </Button>
+
             <div className="flex min-w-0 items-center gap-2">
               <div className="hidden text-xs uppercase tracking-[0.3em] text-muted-foreground sm:block">
                 Earth Intelligence
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            </div>
+
+          <div className="flex items-center gap-2" />
         </header>
+
         <main className="min-w-0 flex-1">{children}</main>
       </div>
     </div>
@@ -90,11 +99,30 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 type BackendState = "checking" | "online" | "degraded" | "offline";
 
-const STATUS_COPY: Record<BackendState, { title: string; note: string; dot: string }> = {
-  checking: { title: "Checking backend…", note: "The first check can take up to a minute.", dot: "bg-slate-400" },
-  online: { title: "Backend online", note: "Earth Engine connected", dot: "bg-emerald-400" },
-  degraded: { title: "Backend online", note: "Earth Engine not ready", dot: "bg-amber-400" },
-  offline: { title: "Backend offline", note: "The free server may be asleep — reload in a minute.", dot: "bg-red-400" },
+const STATUS_COPY: Record<
+  BackendState,
+  { title: string; note: string; dot: string }
+> = {
+  checking: {
+    title: "Checking backend…",
+    note: "The first check can take up to a minute.",
+    dot: "bg-slate-400",
+  },
+  online: {
+    title: "Backend online",
+    note: "Earth Engine connected",
+    dot: "bg-emerald-400",
+  },
+  degraded: {
+    title: "Backend online",
+    note: "Earth Engine not ready",
+    dot: "bg-amber-400",
+  },
+  offline: {
+    title: "Backend offline",
+    note: "The free server may be asleep — reload in a minute.",
+    dot: "bg-red-400",
+  },
 };
 
 /** Real status of the FastAPI backend (GET /health), not a hardcoded badge. */
@@ -103,14 +131,27 @@ function BackendStatus() {
 
   useEffect(() => {
     let cancelled = false;
+
     api
       .health()
-      .then((h) => { if (!cancelled) setState(h.status === "ok" ? "online" : "degraded"); })
-      .catch(() => { if (!cancelled) setState("offline"); });
-    return () => { cancelled = true; };
+      .then((h) => {
+        if (!cancelled) {
+          setState(h.status === "ok" ? "online" : "degraded");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setState("offline");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const c = STATUS_COPY[state];
+
   return (
     <div className="glass rounded-xl p-3">
       <div className="flex items-center gap-2">
@@ -118,10 +159,14 @@ function BackendStatus() {
           {state === "online" && (
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
           )}
-          <span className={`relative inline-flex h-2 w-2 rounded-full ${c.dot}`} />
+          <span
+            className={`relative inline-flex h-2 w-2 rounded-full ${c.dot}`}
+          />
         </span>
+
         <div className="text-xs font-semibold">{c.title}</div>
       </div>
+
       <div className="mt-1 text-[11px] text-muted-foreground">{c.note}</div>
     </div>
   );
@@ -136,26 +181,37 @@ function SidebarInner({
 }) {
   return (
     <>
+      {/* Sidebar branding */}
       <div className="flex items-center gap-3 border-b border-border/60 px-5 py-5">
         <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-lg">
-  <img
-    src="/GeoAI%20Earth%20Intelligence%20Branding%20(1).png"
-    alt="GeoAI Logo"
-    className="h-full w-full object-contain"
-  />
-</div>
+          <img
+            src="/GeoAI%20Earth%20Intelligence%20Branding%20(1).png"
+            alt="GeoAI Logo"
+            className="h-full w-full object-contain"
+          />
         </div>
+
         <div className="min-w-0">
-          <div className="truncate font-display text-base font-semibold leading-tight">GeoAI</div>
+          <div className="truncate font-display text-base font-semibold leading-tight">
+            GeoAI
+          </div>
+
           <div className="truncate text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
             Earth Platform
           </div>
+        </div>
       </div>
+
+      {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
         {nav.map((item) => {
           const active =
-            item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+            item.to === "/"
+              ? pathname === "/"
+              : pathname.startsWith(item.to);
+
           const Icon = item.icon;
+
           return (
             <Link
               key={item.to}
@@ -174,12 +230,15 @@ function SidebarInner({
                   className="absolute inset-y-1 left-0 w-1 rounded-r-full bg-[image:var(--gradient-primary)]"
                 />
               )}
+
               <Icon className="h-4 w-4 shrink-0" />
               <span className="truncate">{item.label}</span>
             </Link>
           );
         })}
       </nav>
+
+      {/* Backend status */}
       <div className="border-t border-border/60 p-4">
         <BackendStatus />
       </div>
