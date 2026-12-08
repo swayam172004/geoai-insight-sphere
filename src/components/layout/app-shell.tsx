@@ -139,7 +139,7 @@ function SidebarInner({
       <div className="flex items-center gap-3 border-b border-border/60 px-5 py-5">
         <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-lg">
   <img
-    src="/GeoAI%20Earth%20Intelligence%20Branding.png"
+    src="/GeoAI%20Earth%20Intelligence%20Branding%20(1).png"
     alt="GeoAI Logo"
     className="h-full w-full object-contain"
   />
@@ -150,7 +150,6 @@ function SidebarInner({
           <div className="truncate text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
             Earth Platform
           </div>
-        </div>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
         {nav.map((item) => {
