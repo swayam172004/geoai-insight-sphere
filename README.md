@@ -1347,3 +1347,24 @@ Acknowledgement is extended to the organizations and developer communities maint
   <strong>GeoAI Earth Intelligence Platform</strong><br>
   <em>Turning Earth Observation Data into Geospatial Intelligence.</em>
 </p>
+
+---
+
+## 📘 Complete Project Research & Technical Documentation
+
+For the complete technical explanation of this project, refer to the comprehensive project documentation.
+
+The report covers:
+
+- Project objectives and research motivation
+- System architecture and technology stack
+- Geospatial datasets and remote-sensing methodology
+- Environmental indices and analysis workflows
+- Deep-learning methodology and model evaluation
+- Backend API architecture
+- Database and authentication design
+- Deployment and validation
+- Technical limitations and research directions
+- References and data sources
+
+**[Read the Complete GeoAI Earth Intelligence Project Documentation (PDF)](docs/GeoAI_Earth_Intelligence_Project_Documentation.pdf)**
